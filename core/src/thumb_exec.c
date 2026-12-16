@@ -255,8 +255,9 @@ static void exec_hi_reg_ops(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc) {
             cpu->cpsr |= CPSR_T;
             target &= ~1u;
         } else {
+            /* A change to the ARM state keeps bit 1 of the target, the same as the ARM BX. Real
+               hardware confirms this (screen 29 of pk_timing_bench, probe 37). */
             cpu->cpsr &= ~CPSR_T;
-            target &= ~3u;
         }
         cpu->r[15] = target;
         pc_written = 1;
@@ -518,7 +519,10 @@ static void exec_multiple_transfer(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc)
             if (load) {
                 uint32_t value = psemu_bus_read32(cpu->bus, addr & ~3u);
                 if (cpu->bus->access_abort) {
-                    return; /* a data abort. See exec_block_transfer in arm_exec.c. */
+                    /* A data abort, with no writeback. The ARM LDM writes the base after an abort
+                       (see exec_block_transfer in arm_exec.c). No test on real hardware shows the
+                       base after an aborted Thumb LDMIA. */
+                    return;
                 }
                 cpu->r[i] = value;
             } else {

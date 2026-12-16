@@ -437,11 +437,17 @@ uint8_t flash_ctrl_read8(flash_t *flash, uint32_t offset) {
            bit 0 is always 1 after a write. The raw command value is not
            sufficient, because bit 0 of 2 is 0. */
         reg = flash->last_command | 1u;
-    } else if (word_index == 4u) {
-        /* +0x10 (F_WAIT2): the flash-write routine of a real app reads bit
-           2 here. It waits for the bit to read back as set after the write
-           completes. The writes of this emulator complete immediately, thus this
-           code always reports "not busy". */
+    } else if (word_index == 1u) {
+        /* +4: real hardware gives 0, with 2 in FLASH_CTRL+0 (screen 29 of pk_timing_bench,
+           probe 23). The kernel reads this address when it starts an app (0x040019E0). */
+        reg = 0u;
+    } else if (word_index == 3u || word_index == 4u) {
+        /* +0xC (F_WAIT1) and +0x10 (F_WAIT2): real hardware gives 4 for each one, after the last
+           write of the kernel, which is 0 (screen 29 of pk_timing_bench, probe 24). No test reads
+           them after a different write. The flash-write routine of a real app reads bit 2 of
+           F_WAIT2, and it waits for the bit to read back as set after the write completes. The
+           writes of this emulator complete immediately, thus this code always reports "not
+           busy". */
         reg = 0x04u;
     } else {
         reg = flash->last_command;

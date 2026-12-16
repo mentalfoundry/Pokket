@@ -12,17 +12,20 @@
 #define FLASH_BLOCK_SIZE 8192u
 /* FLASH_CTRL register map:
  * +0x0  command and status.
- * +0x4  unused. It mirrors the command register.
+ * +0x4  unknown. It reads as 0.
  * +0x8  F_BANK_FLG, a bitmask of the enabled physical 8KB blocks.
- * +0xC  F_WAIT1 (waitstates).
- * +0x10 F_WAIT2 (waitstates, and flash-write control and status).
+ * +0xC  F_WAIT1 (waitstates). It reads as 4.
+ * +0x10 F_WAIT2 (waitstates, and flash-write control and status). It
+ *       reads as 4.
  *
  * A real BIOS flash-write routine reads +0x10 and waits for bit 2 to
  * read back as set. See also the +0 command readback of
  * flash_ctrl_read8.
  * This emulator does not model real flash write timing, thus writes
  * complete immediately. Because of this, +0x10 always reads back as
- * "not busy".
+ * "not busy". Real hardware gives the read values of +0x4, +0xC, and
+ * +0x10 after the writes of the kernel (screen 29 of pk_timing_bench,
+ * probes 23 and 24).
  *
  * The span continues to 0x140, to also cover F_BANK_VAL (+0x100 to
  * +0x13C, 16 words). F_BANK_FLG shows which physical 8KB blocks are
@@ -103,9 +106,16 @@ typedef struct flash {
     uint8_t program_bytes_left;
     /* The last value written to F_WAIT2 (FLASH_CTRL+0x10). Software writes it before the unlock
        sequence, and it selects the target of the program. Bit 6 selects F_SN and F_CAL. Without bit 6,
-       the program goes to card data. See FLASH_WAIT2_SELECTS_SERIAL in flash.c. */
+       the program goes to card data. See FLASH_WAIT2_SELECTS_SERIAL in flash.c. Bit 5 changes the
+       cost of a data read. See FLASH_WAIT2_SLOW_READ. */
     uint32_t wait2;
 } flash_t;
+
+/* Bit 5 of F_WAIT2 adds 1 cycle to each data read of WRAM and of FLASH_CTRL. Real hardware gives 2
+   cycles in place of 1 for a read of WRAM and of F_BANK_VAL, and no change to a fetch from FLASH1
+   (screen 29 of pk_timing_bench, probe 26). The kernel writes 0x21 before it programs a frame of
+   card data. See psemu_region_read_cycles in memory.c. */
+#define FLASH_WAIT2_SLOW_READ 0x20u
 
 /* Combines F_SN_LO and F_SN_HI the same way that SWI 0Ah
    (FlashReadSerial) does. */

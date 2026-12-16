@@ -3431,6 +3431,109 @@ static void test_bx_decode(void) {
     printf("test_bx_decode OK\n");
 }
 
+static void test_misaligned_word_access_in_flash2(void) {
+    /* FLASH2 gives the same results as FLASH1: at + 1, the aligned word, rotated. At + 2 and + 3, the
+       halfword at + 2 in both halves, rotated (screen 29, probes 2E and 30). A fetch at + 2 gives the
+       halfword in both halves (probe 32). */
+    psemu_t *ps = make_arm_cpu();
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2100, 0x84332211u);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2104, 0x88776655u);
+    put32(ps, 0x00, 0xE5901000u); /* LDR r1, [r0] */
+    put32(ps, 0x04, 0xE5901000u);
+    put32(ps, 0x08, 0xE5901000u);
+    ps->cpu.r[0] = PSEMU_FLASH2_BASE + 0x2101;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[1] == 0x11843322u);
+    ps->cpu.r[0] = PSEMU_FLASH2_BASE + 0x2102;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[1] == 0x84338433u);
+    ps->cpu.r[0] = PSEMU_FLASH2_BASE + 0x2103;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[1] == 0x33843384u);
+
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2200, 0x13A52F01u);
+    ps->cpu.cpsr = (ps->cpu.cpsr & ~(CPSR_Z | CPSR_N | CPSR_V)) | CPSR_C;
+    ps->cpu.r[1] = 0;
+    ps->cpu.r[15] = PSEMU_FLASH2_BASE + 0x2202;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[1] == 0x94000002u);
+    psemu_destroy(ps);
+    printf("test_misaligned_word_access_in_flash2 OK\n");
+}
+
+static void test_aborted_ldm_writes_the_base(void) {
+    /* LDMIA r5!,{r6-r10} with an abort at the fifth word. The writeback writes the base + 0x14, the
+       load before the abort writes r6, and the aborted load does not write r10 (screen 29, probe
+       34). */
+    psemu_t *ps = make_cpu_with_one_block_app();
+    enter_user_mode(ps);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x3FF0, 0x11111111u);
+    put32(ps, 0x40, 0xE8B507C0u); /* LDMIA r5!, {r6-r10} */
+    ps->cpu.r[5] = PSEMU_FLASH1_BASE + 0x1FF0;
+    ps->cpu.r[10] = 0xEEEEEEEEu;
+    ps->cpu.r[15] = 0x40;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[15] == ARM_DABT_VECTOR);
+    arm_set_mode(&ps->cpu, ARM_MODE_USR);
+    assert(ps->cpu.r[5] == PSEMU_FLASH1_BASE + 0x1FF0u + 0x14u);
+    assert(ps->cpu.r[6] == 0x11111111u);
+    assert(ps->cpu.r[10] == 0xEEEEEEEEu);
+    psemu_destroy(ps);
+    printf("test_aborted_ldm_writes_the_base OK\n");
+}
+
+static void test_thumb_bx_to_arm_keeps_bit_1(void) {
+    /* A Thumb BX to the ARM state keeps bit 1, the same as the ARM BX. In WRAM, the fetch then gives
+       the aligned word, thus MOV r1,PC at the aligned target reads the target + 0xA (screen 29, probe
+       37). */
+    psemu_t *ps = make_thumb_cpu();
+    put16(ps, 0x00, 0x4700u);      /* BX r0 */
+    put32(ps, 0x100, 0xE1A0100Fu); /* MOV r1, pc */
+    ps->cpu.r[0] = 0x102;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[15] == 0x102u);
+    assert(!(ps->cpu.cpsr & CPSR_T));
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[1] == 0x100u + 0xAu);
+    psemu_destroy(ps);
+    printf("test_thumb_bx_to_arm_keeps_bit_1 OK\n");
+}
+
+static void test_f_wait2_bit_5_slows_reads(void) {
+    /* Bit 5 of F_WAIT2 adds 1 cycle to a data read of WRAM and of F_BANK_VAL (screen 29, probe 26).
+       A read of FLASH2 does not change. */
+    const uint32_t addrs[3] = {0x200u, PSEMU_FLASH_CTRL_BASE + 0x100u, PSEMU_FLASH2_BASE};
+    const uint32_t added[3] = {1u, 1u, 0u};
+    int i;
+    for (i = 0; i < 3; i++) {
+        psemu_t *ps = make_arm_cpu();
+        uint32_t fast, slow;
+        put32(ps, 0x00, 0xE5901000u); /* LDR r1, [r0] */
+        put32(ps, 0x04, 0xE5901000u);
+        ps->cpu.r[0] = addrs[i];
+        fast = arm7tdmi_step(&ps->cpu);
+        psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, 0x20u);
+        slow = arm7tdmi_step(&ps->cpu);
+        assert(slow == fast + added[i]);
+        psemu_destroy(ps);
+    }
+    printf("test_f_wait2_bit_5_slows_reads OK\n");
+}
+
+static void test_flash_ctrl_read_values(void) {
+    /* After a write of 2 to FLASH_CTRL+0 and of 0 to F_WAIT1 and F_WAIT2, +4 reads 0, and F_WAIT1 and
+       F_WAIT2 read 4 (screen 29, probes 23 and 24). */
+    psemu_t *ps = make_arm_cpu();
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0, 2u);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0xC, 0u);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, 0u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 4) == 0u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0xC) == 4u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10) == 4u);
+    psemu_destroy(ps);
+    printf("test_flash_ctrl_read_values OK\n");
+}
+
 int main(void) {
     test_arm_data_processing();
     test_arm_long_multiply_and_swap();
@@ -3516,6 +3619,11 @@ int main(void) {
     test_flash1_access_after_the_app_aborts();
     test_msr_decode();
     test_bx_decode();
+    test_misaligned_word_access_in_flash2();
+    test_aborted_ldm_writes_the_base();
+    test_thumb_bx_to_arm_keeps_bit_1();
+    test_f_wait2_bit_5_slows_reads();
+    test_flash_ctrl_read_values();
     printf("all cpu tests passed\n");
     return 0;
 }

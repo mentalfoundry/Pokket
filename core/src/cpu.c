@@ -328,8 +328,8 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
     }
     if (cpu->bus->access_abort) {
         /* A prefetch abort. On real hardware, the return address is the address of the
-           instruction + 4 (screen 29 of pk_timing_bench, probes 10 and 12, in the ARM state). GBATEK
-           gives the same ARM-style offset in the Thumb state. The cost has the shape of the other
+           instruction + 4, in the ARM state and in the Thumb state (screen 29 of pk_timing_bench,
+           probes 10, 12, and 36). The cost has the shape of the other
            exception entries. */
         cpu->bus->access_abort = 0;
         arm_enter_exception(cpu, ARM_MODE_ABT, ARM_PABT_VECTOR, pc + 4u);
@@ -345,9 +345,9 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
     }
     if (cpu->bus->access_abort) {
         /* A data abort. The instruction handler returned at the aborted read, before it wrote a
-           register. On real hardware, the return address is the address of the instruction + 8, and
-           the destination register keeps its value (screen 29, probes 11 and 13, in the ARM state).
-           GBATEK gives the same ARM-style offset in the Thumb state. */
+           register. On real hardware, the return address is the address of the instruction + 8, in
+           the ARM state and in the Thumb state, and the destination register keeps its value
+           (screen 29, probes 11, 13, and 35). */
         cpu->bus->access_abort = 0;
         arm_enter_exception(cpu, ARM_MODE_ABT, ARM_DABT_VECTOR, pc + 8u);
         arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(ARM_DABT_VECTOR, 0));

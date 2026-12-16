@@ -401,14 +401,14 @@ Probes 6 to 9, E, and 11 give values that depend on the addresses of the code in
 | 21 (Supervisor mode: mode 03 written to the CPSR) | `21010000 60000093 60000093 60000093` | the same |
 | 22 (writes to COUNT of Timer2) | `22010000 00000555 00007FFF 00007FFF` | the same |
 
-Probes 23 to 37, on the same unit, with the committed build, on 2026-12-16. In this emulator, a read of `FLASH_CTRL+4` and of `F_WAIT1` gives the last value that software wrote to `FLASH_CTRL+0`, and a read of `F_WAIT2` gives 4. This emulator does not change the timing for a value of `F_WAIT1` or `F_WAIT2`.
+Probes 23 to 37, on the same unit, with the committed build, on 2026-12-16. The emulator column is a run of `tools/bench_probe.c` on the same date. This emulator does not model the stop of probes 28 and 29.
 
 | probe | real hardware | this emulator |
 |---|---|---|
-| 23 (flash control registers) | `23010000 00000003 00000000 0000000E` | `23010000 00000003 00000002 0000000E` |
-| 24 (`F_WAIT1`, `F_WAIT2`, `F_BANK_VAL`) | `24010000 00000004 00000004 F012FFFF` | `24010000 00000002 00000004 F012FFFF` |
+| 23 (flash control registers) | `23010000 00000003 00000000 0000000E` | the same |
+| 24 (`F_WAIT1`, `F_WAIT2`, `F_BANK_VAL`) | `24010000 00000004 00000004 F012FFFF` | the same |
 | 25 (timing baseline) | `25010000 00000BB8 00000C81 00000BB9` | `25010000 00000BB9 00000C80 00000BB8` |
-| 26 (`F_WAIT2 = 0x20`) | `26010000 00000CB3 00000C80 00000CB2` | `26010000 00000BB8 00000C81 00000BB9` |
+| 26 (`F_WAIT2 = 0x20`) | `26010000 00000CB3 00000C80 00000CB2` | `26010000 00000CB2 00000C81 00000CB3` |
 | 27 (`F_WAIT2 = 0x01`) | `27010000 00000BB8 00000C81 00000BB9` | the same |
 | 28 (`F_WAIT2` = `02`, `04`, `08`) | `28FF0000 00000000 00000000 00000000`: the device stops | `28010000 00000BB9 00000BB9 00000BB9` |
 | 29 (`F_WAIT2` = `10`, `40`, `80`) | `29FF0000 00000000 00000000 00000000`: the device stops | `29010000 00000BB9 00000BB9 00000BB9` |
@@ -418,14 +418,14 @@ Probes 23 to 37, on the same unit, with the committed build, on 2026-12-16. In t
 | 2D (`LDMIB`, `LDMDA`, `LDMDB`, empty list) | `2D010000 00040040 FFC4FFC0 FFC0FFC0` | the same |
 | 2E (FLASH1 at + 1, + 3, + 2) | `2E010000 11843322 33843384 84338433` | the same |
 | 2F (BIOS at + 1, + 3, + 2) | `2F010000 04040000 00040004 04000400` | the same |
-| 30 (FLASH2 at + 1, + 2, + 3) | `30010000 11843322 84338433 33843384` | `30010000 11843322 22118433 33221184` |
+| 30 (FLASH2 at + 1, + 2, + 3) | `30010000 11843322 84338433 33843384` | the same |
 | 31 (a fetch at `0x040038BA`) | `31020000 00000006 80000010 00000000` | the same |
-| 32 (the fetch rule in FLASH2) | `32020000 0000000A 20000010 8BFFAF72` | `32020000 0000000A 20000010 00000000` |
+| 32 (the fetch rule in FLASH2) | `32020000 0000000A 20000010 8BFFAF72` | the same |
 | 33 (`STR` after the app) | `33010000 00000000 00000000 00000000` | the same |
-| 34 (`LDM` with an abort) | `34050000 00000014 11111111 EEEEEEEE` | `34050000 00000000 11111111 EEEEEEEE` |
+| 34 (`LDM` with an abort) | `34050000 00000014 11111111 EEEEEEEE` | the same |
 | 35 (Thumb data abort) | `35050000 00000008 60000030 00000000` | the same |
 | 36 (Thumb prefetch abort) | `36040000 00000004 60000030 00000000` | the same |
-| 37 (Thumb `BX` with bit 1 set) | `37010000 0000000A 00000000 00000000` | `37010000 00000008 00000000 00000000` |
+| 37 (Thumb `BX` with bit 1 set) | `37010000 0000000A 00000000 00000000` | the same |
 
 What probes 23 to 37 show:
 
@@ -480,10 +480,7 @@ What these values show:
 
 - **The paused RTC rate of this emulator is 0.1% under hardware.** Screen 14 gives `0x0F44` here, against `0x0F3F` on hardware. Integer rounding in `RTC_TICK_CYCLES_PAUSED` causes that difference.
 - **The interrupt cost of this emulator is 2.2% under hardware.** See screen 7 above.
-- **The flash control registers.** A read of `FLASH_CTRL+4` and of `F_WAIT1` gives a different value here (probes 23 and 24). This emulator does not add the cycle of bit 5 of `F_WAIT2` (probe 26), and the bits of `F_WAIT2` that stop the device have no effect here (probes 28 and 29).
-- **A misaligned read or fetch in FLASH2 gives the aligned word here.** On real hardware, it gives the halfword at + 2 in both halves, the same as FLASH1 (probes 30 and 32).
-- **An `LDM` with writeback that aborts does not write the base here** (probe 34).
-- **A Thumb `BX` to the ARM state clears bit 1 of the address here** (probe 37).
+- **The bits of `F_WAIT2` that stop the device have no effect here** (probes 28 and 29).
 - **The IRQ callback runs immediately after an RTC wake here.** On real hardware, it does not run in the four instructions before the mask of mode 13 of screen 13.
 - **The time from a Timer2 expiry to an enable in the FIQ handler is approximately 12 to 14 CPU cycles shorter here.** See mode 14 of screen 13.
 - The remaining differences are 1 tick or less, which is inside the run-to-run jitter of the hardware itself.

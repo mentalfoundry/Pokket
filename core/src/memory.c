@@ -355,8 +355,20 @@ static void bus_write8_raw(psemu_bus_t *bus, uint32_t addr, uint8_t value) {
    uses the fetch functions. Each data access in an instruction handler
    (arm_exec.c and thumb_exec.c) uses the data-access functions. */
 
+/* The cost of a data read: the cost of the region, and 1 more cycle for a read of WRAM or of
+   FLASH_CTRL while bit 5 of F_WAIT2 is set (see FLASH_WAIT2_SLOW_READ in flash.h). Those two
+   regions are the regions with a cost of 1. No test covers a write or a fetch with that bit, thus
+   this code does not change their cost. */
+static uint32_t psemu_region_read_cycles(const psemu_bus_t *bus, uint32_t addr) {
+    uint32_t cycles = psemu_region_data_cycles(addr);
+    if (cycles == 1u && (bus->flash->wait2 & FLASH_WAIT2_SLOW_READ) != 0u) {
+        cycles++;
+    }
+    return cycles;
+}
+
 uint8_t psemu_bus_read8(psemu_bus_t *bus, uint32_t addr) {
-    bus->pending_cycles += psemu_region_data_cycles(addr);
+    bus->pending_cycles += psemu_region_read_cycles(bus, addr);
     return bus_read8_raw(bus, addr);
 }
 
@@ -366,25 +378,24 @@ void psemu_bus_write8(psemu_bus_t *bus, uint32_t addr, uint8_t value) {
 }
 
 uint16_t psemu_bus_read16(psemu_bus_t *bus, uint32_t addr) {
-    bus->pending_cycles += psemu_region_data_cycles(addr);
+    bus->pending_cycles += psemu_region_read_cycles(bus, addr);
     return (uint16_t)(bus_read8_raw(bus, addr) | ((uint16_t)bus_read8_raw(bus, addr + 1) << 8));
 }
 
-/* 1 for a region with a 16-bit data bus: FLASH1 and BIOS ROM. */
+/* 1 for a region with a 16-bit data bus: FLASH1, FLASH2, and BIOS ROM. */
 static int bus_is_halfword_region(uint32_t addr) {
     return (addr >= PSEMU_FLASH1_BASE && addr < PSEMU_FLASH1_BASE + PSEMU_FLASH_SIZE) ||
+           (addr >= PSEMU_FLASH2_BASE && addr < PSEMU_FLASH2_BASE + PSEMU_FLASH_SIZE) ||
            (addr >= PSEMU_BIOS_BASE && addr < PSEMU_BIOS_BASE + PSEMU_BIOS_SIZE);
 }
 
 /* A 32-bit read with no cost, for a data read and for a fetch. The result depends on the region,
    and real hardware confirms each rule (screen 29 of pk_timing_bench):
-   - In FLASH1, an address with bit 1 set gives the halfword at that address in both halves. This is
-     true for a data read and for a fetch. In BIOS ROM, a data read gives the same result. No test
-     has made a misaligned fetch in BIOS ROM, and this code uses the same rule for it.
-   - In WRAM, the result is the aligned word, for a data read and for a fetch. Each other region
-     uses the same rule, with no test.
-   Real hardware confirms these rules only for an address at a word + 2. An address at + 1 or + 3
-   uses bit 1 the same way, with no test.
+   - In FLASH1, FLASH2, and BIOS ROM, an address with bit 1 set gives the halfword at that address
+     in both halves, for a data read and for a fetch (probes 3, 4, E, 2E to 32). An address with
+     bit 1 clear gives the aligned word.
+   - In WRAM, the result is the aligned word, for a data read and for a fetch (probes 5 and F). Each
+     other region uses the same rule, with no test.
    For a data read, the CPU then rotates the result by the misaligned bytes (see exec_single_transfer
    in arm_exec.c). The rotation does not change a duplicated halfword. Thus a misaligned LDR at +2 in
    FLASH1 gives the halfword at +2 in both halves. See docs/hardware-notes.md, "Misaligned word
@@ -401,7 +412,7 @@ static uint32_t bus_read32_raw(psemu_bus_t *bus, uint32_t addr) {
 }
 
 uint32_t psemu_bus_read32(psemu_bus_t *bus, uint32_t addr) {
-    bus->pending_cycles += psemu_region_data_cycles(addr);
+    bus->pending_cycles += psemu_region_read_cycles(bus, addr);
     return bus_read32_raw(bus, addr);
 }
 

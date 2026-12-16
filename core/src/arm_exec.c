@@ -672,8 +672,13 @@ static void exec_block_transfer(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
             uint32_t value = psemu_bus_read32(cpu->bus, addr & ~3u);
             if (cpu->bus->access_abort) {
                 /* A data abort. The registers that loaded before the abort keep their new values,
-                   and there is no writeback. No test on real hardware shows the registers after an
-                   aborted LDM. See exec_single_transfer. */
+                   the aborted register keeps its old value, and the writeback writes the base for
+                   the full list. Real hardware confirms each rule for a base that is not in the list
+                   (screen 29 of pk_timing_bench, probe 34). No test covers a base in the list, and
+                   this code then does no writeback, the same as an LDM with no abort. */
+                if (writeback && rn != 15 && !base_in_list) {
+                    cpu->r[rn] = new_base;
+                }
                 return;
             }
             if (user_bank) {
