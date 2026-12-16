@@ -478,6 +478,20 @@ What probes 38 to 3F show:
 - **Bit 4 makes the three loops longer than the watchdog.** In probe 3B, the IRQ return address `0x020041A8` is the `LDR` of `wait_read_loop`, and r1 holds the Timer0 count after the FLASH1 loop. Thus the watchdog occurs in the `F_BANK_VAL` loop, after `0xFFFF - 0xD145` = 11962 ticks for the first two loops, against approximately 6200 ticks with no bit. Those rows are relative to a probe target of 0. A rule of 2 more cycles for each ARM fetch from FLASH1 gives approximately 5700 more ticks for the two loops, which agrees with the result. No probe measures that rule directly.
 - **Bit 5 adds 1 cycle to each write to WRAM and to each fetch from WRAM.** Probe 3E gives `0xFA` more ticks for 500 writes, and probe 3F gives the double of the ticks for 400 loops of 8 fetches. With probe 26, bit 5 adds 1 cycle to each access to WRAM, and to each read of `F_BANK_VAL`.
 
+Probes 40 to 48, with no real-hardware run yet. Probes 40 to 42 measure bit 4 with short loops, and they separate a fetch from FLASH1, a data read of FLASH1, and an access to WRAM. Probes 43 to 48 write bits 1, 3, and 6 from code in WRAM. This emulator does not model bits 1, 3, 4, and 6.
+
+| probe | this emulator |
+|---|---|
+| 40 (`F_WAIT2 = 0x10`: WRAM reads from FLASH1 code, FLASH1 fetches, WRAM fetches) | `40010000 00000259 00000320 00000197` |
+| 41 (the same, `F_WAIT2 = 0`) | `41010000 00000259 00000320 00000197` |
+| 42 (FLASH1 reads from WRAM code, `F_WAIT2` = 0 and `0x10`, and WRAM reads with `0x10`) | `42010000 00000191 00000191 0000015F` |
+| 43 (WRAM code, `F_WAIT2 = 0x02`, then 0) | `43010000 00000194 00000193 00000000` |
+| 44 (WRAM code, `F_WAIT2 = 0x08`, then 0) | `44010000 00000194 00000193 00000000` |
+| 45 (WRAM code, `F_WAIT2 = 0x40`, then 0) | `45010000 00000194 00000193 00000000` |
+| 46 (a read of FLASH1 from WRAM code, `F_WAIT2 = 0x02`, then 0) | `46010000 84332211 84332211 00000000` |
+| 47 (the same, `F_WAIT2 = 0x08`) | `47010000 84332211 84332211 00000000` |
+| 48 (the same, `F_WAIT2 = 0x40`) | `48010000 84332211 84332211 00000000` |
+
 The same unit, with a build of three blocks, on 2026-10-16. In that build, `0x02004000` is a target in the third block: `MOV r1,PC`, and then `BX r3`.
 
 | probe | real hardware, three blocks | this emulator, three blocks |

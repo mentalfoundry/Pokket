@@ -784,6 +784,15 @@ und_thumb_insn:
 @      probe_wait2_write.
 @  3F  WAIT_FETCHES loops of four MOVs in WRAM, with F_WAIT2 = 0 (row 2) and 0x20 (row 3). See
 @      probe_wait2_wram_fetch.
+@  40  with F_WAIT2 = 0x10: WAIT_SHORT reads of WRAM from FLASH1 code, WAIT_SHORT loops of four
+@      MOVs in FLASH1, and WAIT_SHORT loops of four MOVs in WRAM. 41  the same, with F_WAIT2 = 0.
+@      See probe_wait2_short.
+@  42  WAIT_SHORT reads of FLASH1 from WRAM code, with F_WAIT2 = 0 (row 2) and 0x10 (row 3), and
+@      WAIT_SHORT reads of WRAM from WRAM code, with 0x10 (row 4). See probe_wait2_flash_data.
+@  43 to 45  WAIT_SHORT loops of four MOVs in WRAM code that writes F_WAIT2 = 0x02, 0x08, or 0x40
+@      (row 2), and 0 (row 3). See probe_wram_wait2.
+@  46 to 48  one read of FLASH1 from WRAM code that writes F_WAIT2 = 0x02, 0x08, or 0x40 (row 2),
+@      and 0 (row 3). See probe_wram_read.
 @ In probes 0 and 6 to D, the word at the target is MOV r1,PC, and each other word of probe_pad is
 @ BX r3. r3 holds the address of probe_pc_back. If the probe returns, row 2 is r1 minus the aligned
 @ target: 8 if R15 was aligned, A if not, and 0 if MOV r1,PC did not execute.
@@ -2762,6 +2771,15 @@ probe_table:
     .word probe_wait2_80        @ 3D
     .word probe_wait2_write     @ 3E
     .word probe_wait2_wram_fetch @ 3F
+    .word probe_wait2_10_short  @ 40
+    .word probe_wait2_00_short  @ 41
+    .word probe_wait2_flash_data @ 42
+    .word probe_wram_wait2_02   @ 43
+    .word probe_wram_wait2_08   @ 44
+    .word probe_wram_wait2_40   @ 45
+    .word probe_wram_read_02    @ 46
+    .word probe_wram_read_08    @ 47
+    .word probe_wram_read_40    @ 48
 
 @ Probe 23. Reads the flash control registers, and writes nothing.
 probe_flash_regs_a:
@@ -3714,6 +3732,257 @@ probe_wait2_wram_fetch:
     mov r0, #0
     str r0, [r4]
     bl wait_timer_stop
+    mov r1, r7
+    mov r2, r8
+    mov r3, #0
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ ---------------------------------------------------------------------------------------------
+@ Probes 40 to 48: the effect of bits 1, 3, 4, and 6 of F_WAIT2, with code in WRAM. Each probe
+@ copies a routine to WRAM_CPU_BUF with wram_copy, and it calls the copy. The copy keeps its code
+@ and its loops out of flash.
+
+@ r1 = the start of a routine, r2 = its end. Copies the routine to WRAM_CPU_BUF. Uses r0 to r3.
+wram_copy:
+    ldr r0, =WRAM_CPU_BUF
+    sub r2, r2, r1
+    mov r2, r2, lsr #2
+    b memcpy_words
+
+@ Calls the copy in WRAM_CPU_BUF with r12 = TIMER0_BASE. The copy returns the Timer0 ticks in r0
+@ -> r0 = the low 16 bits of those ticks. Keeps r4 to r11.
+wram_call_timed:
+    push {r4, lr}
+    ldr r12, =TIMER0_BASE
+    ldr r3, =WRAM_CPU_BUF
+    adr lr, 1f
+    bx r3
+1:  mov r0, r0, lsl #16
+    mov r0, r0, lsr #16
+    pop {r4, pc}
+
+@ Calls the copy in WRAM_CPU_BUF, and returns its r0. Keeps r4 to r11.
+wram_call:
+    push {r4, lr}
+    ldr r3, =WRAM_CPU_BUF
+    adr lr, 1f
+    bx r3
+1:  pop {r4, pc}
+
+@ For a copy in WRAM. r0 = an address, r2 = the iterations, r12 = TIMER0_BASE -> r0 = the Timer0
+@ ticks of r2 reads of that address. Uses r1 to r4.
+wram_read_code:
+    ldr r4, [r12, #4]
+1:  ldr r3, [r0]
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, [r12, #4]
+    sub r0, r4, r1                      @ Timer0 counts down
+    bx lr
+wram_read_code_end:
+
+@ For a copy in WRAM. r0 = the address of F_WAIT2, r1 = a value, r2 = the iterations, r12 =
+@ TIMER0_BASE. Writes the value, runs r2 loops of four MOVs, and writes 0 -> r0 = the Timer0 ticks
+@ from before the write of the value to after the write of 0. Uses r1 to r4.
+wram_wait2_code:
+    ldr r4, [r12, #4]
+    str r1, [r0]
+1:  mov r3, r3
+    mov r3, r3
+    mov r3, r3
+    mov r3, r3
+    subs r2, r2, #1
+    bne 1b
+    mov r3, #0
+    str r3, [r0]
+    ldr r1, [r12, #4]
+    sub r0, r4, r1                      @ Timer0 counts down
+    bx lr
+wram_wait2_code_end:
+
+@ For a copy in WRAM. r0 = the address of F_WAIT2, r1 = a value, r6 = an address. Writes the value,
+@ waits 16 loops, reads the address, and writes 0 -> r0 = the word that it read. Uses r1 and r3.
+wram_wait2_read_code:
+    str r1, [r0]
+    mov r3, #16
+1:  subs r3, r3, #1
+    bne 1b
+    ldr r1, [r6]
+    mov r3, #0
+    str r3, [r0]
+    mov r0, r1
+    bx lr
+wram_wait2_read_code_end:
+
+@ r2 = the iterations -> r0 = the Timer0 ticks of r2 reads of WRAM_CPU_DATA, from code in FLASH1.
+@ Uses r1 to r3 and r12.
+wait_read_n:
+    push {r4, lr}
+    ldr r0, =WRAM_CPU_DATA
+    ldr r12, =TIMER0_BASE
+    ldr r4, [r12, #4]
+1:  ldr r3, [r0]
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, [r12, #4]
+    sub r0, r4, r1                      @ Timer0 counts down
+    mov r0, r0, lsl #16
+    mov r0, r0, lsr #16
+    pop {r4, pc}
+
+@ r2 = the iterations -> r0 = the Timer0 ticks of r2 loops of four MOVs in FLASH1. Uses r1 to r3
+@ and r12.
+wait_fetch_n:
+    push {r4, lr}
+    ldr r12, =TIMER0_BASE
+    ldr r4, [r12, #4]
+1:  mov r3, r3
+    mov r3, r3
+    mov r3, r3
+    mov r3, r3
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, [r12, #4]
+    sub r0, r4, r1                      @ Timer0 counts down
+    mov r0, r0, lsl #16
+    mov r0, r0, lsr #16
+    pop {r4, pc}
+    .ltorg
+
+@ Probes 40 and 41. With r5 in F_WAIT2: the WRAM read loop from FLASH1 code (row 2), the fetch loop
+@ in FLASH1 (row 3), and the fetch loop in WRAM (row 4), with WAIT_SHORT iterations each. Then
+@ F_WAIT2 is 0. The loops are short, thus the watchdog does not end them with bit 4.
+probe_wait2_10_short:
+    mov r5, #0x10
+    b probe_wait2_short
+probe_wait2_00_short:
+    mov r5, #0
+probe_wait2_short:
+    ldr r1, =wram_fetch_code
+    ldr r2, =wram_fetch_code_end
+    bl wram_copy
+    ldr r4, =FLASH_CTRL_BASE + 0x10
+    bl wait_timer_start
+    str r5, [r4]
+    ldr r2, =WAIT_SHORT
+    bl wait_read_n
+    mov r7, r0
+    ldr r2, =WAIT_SHORT
+    bl wait_fetch_n
+    mov r8, r0
+    ldr r12, =TIMER0_BASE               @ the loop of wram_fetch_code, in WRAM
+    ldr r2, =WAIT_SHORT
+    ldr r3, =WRAM_CPU_BUF
+    ldr r9, [r12, #4]
+    adr lr, 1f
+    bx r3
+1:  ldr r1, [r12, #4]
+    sub r9, r9, r1                      @ Timer0 counts down
+    mov r9, r9, lsl #16
+    mov r9, r9, lsr #16
+    mov r0, #0
+    str r0, [r4]
+    bl wait_timer_stop
+    mov r1, r7
+    mov r2, r8
+    mov r3, r9
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ Probe 42. Reads of FLASH1 from WRAM code, with F_WAIT2 = 0 (row 2) and 0x10 (row 3), and reads
+@ of WRAM from WRAM code, with 0x10 (row 4). Then F_WAIT2 is 0.
+probe_wait2_flash_data:
+    ldr r1, =wram_read_code
+    ldr r2, =wram_read_code_end
+    bl wram_copy
+    ldr r4, =FLASH_CTRL_BASE + 0x10
+    bl wait_timer_start
+    ldr r0, =probe_flash_data
+    ldr r2, =WAIT_SHORT
+    bl wram_call_timed
+    mov r7, r0
+    mov r0, #0x10
+    str r0, [r4]
+    ldr r0, =probe_flash_data
+    ldr r2, =WAIT_SHORT
+    bl wram_call_timed
+    mov r8, r0
+    ldr r0, =WRAM_CPU_DATA
+    ldr r2, =WAIT_SHORT
+    bl wram_call_timed
+    mov r9, r0
+    mov r0, #0
+    str r0, [r4]
+    bl wait_timer_stop
+    mov r1, r7
+    mov r2, r8
+    mov r3, r9
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ Probes 43 to 45. WRAM code writes r5 to F_WAIT2, runs WAIT_SHORT loops, and writes 0 (row 2: the
+@ ticks). The same with 0 (row 3). If the device stops, the bit stops the CPU, also with no code
+@ in flash.
+probe_wram_wait2_02:
+    mov r5, #0x02
+    b probe_wram_wait2
+probe_wram_wait2_08:
+    mov r5, #0x08
+    b probe_wram_wait2
+probe_wram_wait2_40:
+    mov r5, #0x40
+probe_wram_wait2:
+    ldr r1, =wram_wait2_code
+    ldr r2, =wram_wait2_code_end
+    bl wram_copy
+    bl wait_timer_start
+    ldr r0, =FLASH_CTRL_BASE + 0x10
+    mov r1, r5
+    ldr r2, =WAIT_SHORT
+    bl wram_call_timed
+    mov r7, r0
+    ldr r0, =FLASH_CTRL_BASE + 0x10
+    mov r1, #0
+    ldr r2, =WAIT_SHORT
+    bl wram_call_timed
+    mov r8, r0
+    bl wait_timer_stop
+    mov r1, r7
+    mov r2, r8
+    mov r3, #0
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ Probes 46 to 48. WRAM code writes r5 to F_WAIT2, reads the first word of probe_flash_data in
+@ FLASH1, and writes 0 (row 2: the word). The same with 0 (row 3). If the device stops, a read of
+@ flash with the bit stops it.
+probe_wram_read_02:
+    mov r5, #0x02
+    b probe_wram_read
+probe_wram_read_08:
+    mov r5, #0x08
+    b probe_wram_read
+probe_wram_read_40:
+    mov r5, #0x40
+probe_wram_read:
+    ldr r1, =wram_wait2_read_code
+    ldr r2, =wram_wait2_read_code_end
+    bl wram_copy
+    ldr r0, =FLASH_CTRL_BASE + 0x10
+    mov r1, r5
+    ldr r6, =probe_flash_data
+    bl wram_call
+    mov r7, r0
+    ldr r0, =FLASH_CTRL_BASE + 0x10
+    mov r1, #0
+    ldr r6, =probe_flash_data
+    bl wram_call
+    mov r8, r0
     mov r1, r7
     mov r2, r8
     mov r3, #0

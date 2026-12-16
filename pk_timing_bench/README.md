@@ -619,6 +619,11 @@ This screen runs nothing when it is drawn. **UP** selects the next probe, and **
 | 38 to 3D | the same as 25, with one bit of `F_WAIT2` for each probe: `02`, `04`, `08`, `10`, `40`, and `80`. Probes 28 and 29 write three of these bits each, and both stop the device. See `probe_wait2_one` | the same rows as 25. If the device stops, row 1 is `xxFF0000`, and the probe number gives the bit |
 | 3E | 500 writes to WRAM, with `F_WAIT2 = 0` and `0x20`. See `probe_wait2_write` | rows 2 and 3: the ticks with each value |
 | 3F | 400 loops of four `MOV`s that run in WRAM, with `F_WAIT2 = 0` and `0x20`. See `probe_wait2_wram_fetch` | rows 2 and 3: the ticks with each value |
+| 40 | with `F_WAIT2 = 0x10`: 100 reads of WRAM from code in FLASH1, 100 loops of four `MOV`s in FLASH1, and 100 loops of four `MOV`s in WRAM. The loops are short, thus the watchdog does not end them. See `probe_wait2_short` | rows 2 to 4: the ticks of each loop |
+| 41 | the same as 40, with `F_WAIT2 = 0` | the same rows. Compare each row with probe 40 |
+| 42 | 100 reads of FLASH1 from code in WRAM, with `F_WAIT2 = 0` and `0x10`, and 100 reads of WRAM from code in WRAM, with `0x10`. See `probe_wait2_flash_data` | rows 2 to 4: the ticks of each loop. Row 3 against row 2 shows if bit 4 changes a data read of flash |
+| 43 to 45 | code in WRAM writes `F_WAIT2` = `02`, `08`, or `40`, runs 100 loops of four `MOV`s in WRAM, and writes 0. See `probe_wram_wait2` | row 2: the ticks with the bit. Row 3: the ticks with 0. If the device stops, the bit stops the CPU also with no code in flash |
+| 46 to 48 | code in WRAM writes `F_WAIT2` = `02`, `08`, or `40`, reads the first word of the data of probe 3 in FLASH1, and writes 0. See `probe_wram_read` | row 2: the word with the bit. Row 3: the word with 0, which is `84332211`. If the device stops, a read of flash with the bit stops it |
 
 The word at the target is `MOV r1,PC`, and each other word near the target is `BX r3`, which returns to the app. Probes 3 to 5 show how each memory region answers a word read at an address 2 above a word boundary. A difference between FLASH1 and WRAM in probes 6 to D then points to the memory, and not to the CPU.
 
