@@ -14,7 +14,7 @@ See [README.md](README.md) for the meaning of each screen, for the build method,
 
 **Run-to-run jitter** on the same unit is ±1 in the last hex digit. Treat a difference of 1 as agreement. Treat a larger difference as a real difference.
 
-Probes 28 and 29 of screen 29 stop the device on real hardware (see "Screen 29"). No other run recorded here had a crash, a stop, or any other anomaly.
+Probes 28, 29, 38, 3A, and 3C of screen 29 stop the device on real hardware (see "Screen 29"). No other run recorded here had a crash, a stop, or any other anomaly.
 
 ## Screens 1 to 4: memory-access cost
 
@@ -183,22 +183,34 @@ On real hardware, an acknowledge clears the RTC request, the rising edge of the 
 
 On real hardware, the bar goes away by itself approximately 1 second after the store, and the RTC seconds increase by 1. Thus the next rising edge of the RTC line wakes the CPU. This emulator gives the same wake. On real hardware, the IRQ callback does not run after the store: the mode masks and acknowledges each source in the fourth instruction after the store, and no interrupt occurs before that mask. In this emulator, the callback records the RTC request immediately after the wake. The difference in the first columns is only the RTC time at the start of each run. This mode does not show if the wake comes before the interrupt with a delay of more than four instructions, or if the wake does not come through the interrupt controller.
 
-**Mode 14, the rearm of the serial-carrying app.** Row 1 is 64 periods with the handler of screen 10. Row 2 is 64 periods with a handler that disables Timer2, writes the period, and enables Timer2. Both are Timer0 ticks at /32. Rows 3 and 4 are the Timer2 count at the entry of that handler and immediately before the disable, in a third measurement. The build of the real-hardware run has no rows 3 and 4, and no real-hardware run of them has occurred.
+**Mode 14, the rearm of the serial-carrying app.** Row 1 is 64 periods with the handler of screen 10. Row 2 is 64 periods with a handler that disables Timer2, writes the period, and enables Timer2. Both are Timer0 ticks at /32. Rows 3 and 4 are the Timer2 count at the entry of that handler and immediately before the disable, in a third measurement. The build of the first real-hardware run has no rows 3 and 4.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
 | Real hardware, six runs | `0x00000FE3` to `0x00000FE4` | `0x000010A7` to `0x000010AC` | none | none | 2026-12-16 |
+| Real hardware, four runs | `0x00000FE4` | `0x000010A8` or `0x000010AC` | `0x000003D6` or `0x000003D4` | `0x000003C7` or `0x000003C6` | 2026-12-17 |
 | This emulator | `0x00000FE4` | `0x00001090` | `0x000003D9` | `0x000003CA` | 2026-12-16 |
 
-On real hardware, the rearm method adds 49 to 50 Timer2 ticks to each period, (row 2 - row 1) / 4. It does not add the `184` of the serial-carrying app. Row 1 agrees with this emulator, and row 2 changes from run to run in a range of 6 Timer0 ticks. This emulator adds 43 ticks to each period, which is outside that range. At /2, each Timer2 tick is 2 CPU cycles. Thus the time from the expiry to the enable is approximately 12 to 14 CPU cycles longer on real hardware. This mode does not show which part of the FIQ entry, the FIQ vector handler of the kernel, or the handler of the mode gives those cycles. Rows 3 and 4 divide that time: in this emulator, 1016 - `0x3D9` = 31 ticks from the expiry to the entry of the handler, and 1016 - `0x3CA` = 46 ticks to the disable.
+On real hardware, the rearm method adds 49 to 50 Timer2 ticks to each period, (row 2 - row 1) / 4. It does not add the `184` of the serial-carrying app. Row 1 agrees with this emulator, and row 2 changes from run to run in a range of 6 Timer0 ticks. This emulator adds 43 ticks to each period, which is outside that range. At /2, each Timer2 tick is 2 CPU cycles. Thus the time from the expiry to the enable is approximately 12 to 14 CPU cycles longer on real hardware. This mode does not show which part of the FIQ entry, the FIQ vector handler of the kernel, or the handler of the mode gives those cycles. Rows 3 and 4 divide that time. Each run on real hardware gives one of two sets of rows, 2 ticks apart, and the two sets alternate:
 
-**Mode 15, the INTC after an RTC wake.** Row 1 is the RTC seconds before the store and after the wake. Row 2 is the hold register (high) and the status register (low) in the first reads after the wake. Row 3 is the same two registers at the first call of the IRQ callback after the store. Row 4 is bits 0 to 7 of the CPSR after the wake (bits 16 to 23), and the number of calls after the store (bits 0 to 15). No real-hardware run yet.
+| | Real hardware | This emulator |
+|---|---|---|
+| From the expiry to the entry of the handler, 1016 - row 3 | 34 or 36 ticks | 31 ticks |
+| From the entry to the disable, row 3 - row 4 | 15 or 14 ticks | 15 ticks |
+
+Thus the handler takes the same time on real hardware and in this emulator. Real hardware takes 3 to 5 more Timer2 ticks before the entry of the handler, in the FIQ entry or in the FIQ vector handler of the kernel. This mode does not divide those two parts. The remaining 1 to 3 ticks of the difference are in the disable and the enable, or in the jitter.
+
+**Mode 15, the INTC after an RTC wake.** Row 1 is the RTC seconds before the store and after the wake. Row 2 is the hold register (high) and the status register (low) in the first reads after the wake. Row 3 is the same two registers at the first call of the IRQ callback after the store. Row 4 is bits 0 to 7 of the CPSR after the wake (bits 16 to 23), and the number of calls after the store (bits 0 to 15).
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
+| Real hardware, run 1 | `0x00001818` | `0x00000200` | `0xFFFFFFFF` | `0x00100000` | 2026-12-17 |
+| Real hardware, runs 2 to 4 | `0x00000001`, `0x00002324`, `0x00004243` | `0x00000200` | `0xFFFFFFFF` | `0x00100000` | 2026-12-17 |
 | This emulator | `0x00002930` | `0x00000200` | `0x02000200` | `0x00100001` | 2026-12-16 |
 
-In this emulator, the CPU takes the RTC interrupt before the first read after the wake. Thus row 2 has no request in the hold half, and row 3 has the RTC.
+On real hardware, in runs 2 to 4, the bar stays for approximately 1 second, and the RTC seconds increase by 1. Thus the next rising edge of the RTC line ends the stop, the same as mode 13. At the wake, the hold register has no RTC request, and the status register shows the line high. The CPSR is User mode with IRQ and FIQ enabled, and no IRQ occurs in the approximately 8 ms with the RTC unmasked. Thus the rising edge that ends the stop does not set the RTC request. A rising edge while the CPU runs sets it (mode 12). These results do not show if the latch does not see an edge during the stop, or if the wake clears the request. In run 1, the bar goes away almost immediately, and the RTC seconds do not change. The other rows are the same as in runs 2 to 4. These results do not give the cause of run 1.
+
+In this emulator, the CPU takes the RTC interrupt before the first read after the wake. Thus row 2 has no request in the hold half, and row 3 has the RTC. This emulator sets the RTC request at the edge that ends the stop.
 
 **Mode 5, the hold bit of a held button.** Each row is the hold register (high) and the status register (low). Row 1 is at the start, with DOWN down. Row 2 is after the mask of each source and an acknowledge of DOWN. Row 3 is approximately 10 ms later. Row 4 is after the release of DOWN.
 
@@ -447,18 +459,24 @@ What probes 23 to 37 show:
 - **A Thumb abort gives the same LR offsets as the ARM state.** A data abort gives the address of the instruction + 8, and a prefetch abort gives the address + 4. The SPSR holds the T bit.
 - **A Thumb `BX` to the ARM state keeps bit 1 of the address**, the same as the ARM `BX` of probe D.
 
-Probes 38 to 3F, with no real-hardware run yet. Probes 38 to 3D write one bit of `F_WAIT2` each, thus a stop gives the bit that probes 28 and 29 cannot give. Probes 3E and 3F time a write to WRAM and a fetch from WRAM, with bit 5 clear and set. This emulator does not change the cost of a write or of a fetch for bit 5.
+Probes 38 to 3F, on the same unit, on 2026-12-17. Probes 38 to 3D write one bit of `F_WAIT2` each. Probes 3E and 3F time a write to WRAM and a fetch from WRAM, with bit 5 clear and set. This emulator does not model the stop of bits 1, 3, and 6, or the cost of bit 4.
 
-| probe | this emulator |
-|---|---|
-| 38 (`F_WAIT2 = 0x02`) | `38010000 00000BB8 00000C81 00000BB9` |
-| 39 (`F_WAIT2 = 0x04`) | `39010000 00000BB8 00000C81 00000BB9` |
-| 3A (`F_WAIT2 = 0x08`) | `3A010000 00000BB8 00000C81 00000BB9` |
-| 3B (`F_WAIT2 = 0x10`) | `3B010000 00000BB8 00000C81 00000BB9` |
-| 3C (`F_WAIT2 = 0x40`) | `3C010000 00000BB8 00000C81 00000BB9` |
-| 3D (`F_WAIT2 = 0x80`) | `3D010000 00000BB8 00000C81 00000BB9` |
-| 3E (WRAM writes, `F_WAIT2` = 0 and `0x20`) | `3E010000 00000ABE 00000ABE 00000000` |
-| 3F (WRAM fetches, `F_WAIT2` = 0 and `0x20`) | `3F010000 00000647 00000647 00000000` |
+| probe | real hardware | this emulator |
+|---|---|---|
+| 38 (`F_WAIT2 = 0x02`) | `38FF0000 00000000 00000000 00000000`: the device stops | `38010000 00000BB8 00000C81 00000BB9` |
+| 39 (`F_WAIT2 = 0x04`) | `39010000 00000BB8 00000C81 00000BB9` | the same |
+| 3A (`F_WAIT2 = 0x08`) | `3AFF0000 00000000 00000000 00000000`: the device stops | `3A010000 00000BB8 00000C81 00000BB9` |
+| 3B (`F_WAIT2 = 0x10`) | `3B060000 020041A8 20000010 0000D145`: the watchdog | `3B010000 00000BB8 00000C81 00000BB9` |
+| 3C (`F_WAIT2 = 0x40`) | `3CFF0000 00000000 00000000 00000000`: the device stops | `3C010000 00000BB8 00000C81 00000BB9` |
+| 3D (`F_WAIT2 = 0x80`) | `3D010000 00000BB9 00000C80 00000BB8` | `3D010000 00000BB8 00000C81 00000BB9` |
+| 3E (WRAM writes, `F_WAIT2` = 0 and `0x20`) | `3E010000 00000ABE 00000BB8 00000000` | `3E010000 00000ABE 00000ABE 00000000` |
+| 3F (WRAM fetches, `F_WAIT2` = 0 and `0x20`) | `3F010000 00000647 00000C87 00000000` | `3F010000 00000647 00000647 00000000` |
+
+What probes 38 to 3F show:
+
+- **Bits 1, 3, and 6 of `F_WAIT2` each stop the device.** Bits 0, 2, and 7 have no effect on the three loops. The code of each probe and of the trap handler is in FLASH1. These results do not show if the CPU stops, or if only the reads from flash stop.
+- **Bit 4 makes the three loops longer than the watchdog.** In probe 3B, the IRQ return address `0x020041A8` is the `LDR` of `wait_read_loop`, and r1 holds the Timer0 count after the FLASH1 loop. Thus the watchdog occurs in the `F_BANK_VAL` loop, after `0xFFFF - 0xD145` = 11962 ticks for the first two loops, against approximately 6200 ticks with no bit. Those rows are relative to a probe target of 0. A rule of 2 more cycles for each ARM fetch from FLASH1 gives approximately 5700 more ticks for the two loops, which agrees with the result. No probe measures that rule directly.
+- **Bit 5 adds 1 cycle to each write to WRAM and to each fetch from WRAM.** Probe 3E gives `0xFA` more ticks for 500 writes, and probe 3F gives the double of the ticks for 400 loops of 8 fetches. With probe 26, bit 5 adds 1 cycle to each access to WRAM, and to each read of `F_BANK_VAL`.
 
 The same unit, with a build of three blocks, on 2026-10-16. In that build, `0x02004000` is a target in the third block: `MOV r1,PC`, and then `BX r3`.
 
@@ -501,7 +519,8 @@ What these values show:
 
 - **The paused RTC rate of this emulator is 0.1% under hardware.** Screen 14 gives `0x0F44` here, against `0x0F3F` on hardware. Integer rounding in `RTC_TICK_CYCLES_PAUSED` causes that difference.
 - **The interrupt cost of this emulator is 2.2% under hardware.** See screen 7 above.
-- **The bits of `F_WAIT2` that stop the device have no effect here** (probes 28 and 29).
-- **The IRQ callback runs immediately after an RTC wake here.** On real hardware, it does not run in the four instructions before the mask of mode 13 of screen 13.
-- **The time from a Timer2 expiry to an enable in the FIQ handler is approximately 12 to 14 CPU cycles shorter here.** See mode 14 of screen 13.
+- **Bits 1, 3, and 6 of `F_WAIT2` stop the device on real hardware, and they have no effect here** (probes 38, 3A, and 3C).
+- **Bit 4 of `F_WAIT2` makes the code much slower on real hardware, and it has no effect here** (probe 3B).
+- **An RTC wake sets the RTC request here, and the IRQ callback runs immediately after the wake.** On real hardware, the wake leaves no request, and no IRQ occurs (modes 13 and 15 of screen 13).
+- **The time from a Timer2 expiry to an enable in the FIQ handler is approximately 12 to 14 CPU cycles shorter here.** Most of it is before the entry of the handler. See mode 14 of screen 13.
 - The remaining differences are 1 tick or less, which is inside the run-to-run jitter of the hardware itself.
