@@ -107,15 +107,16 @@ typedef struct flash {
     /* The last value written to F_WAIT2 (FLASH_CTRL+0x10). Software writes it before the unlock
        sequence, and it selects the target of the program. Bit 6 selects F_SN and F_CAL. Without bit 6,
        the program goes to card data. See FLASH_WAIT2_SELECTS_SERIAL in flash.c. Bit 5 changes the
-       cost of a data read. See FLASH_WAIT2_SLOW_READ. */
+       cost of an access. See FLASH_WAIT2_ADD_WAIT. */
     uint32_t wait2;
 } flash_t;
 
-/* Bit 5 of F_WAIT2 adds 1 cycle to each data read of WRAM and of FLASH_CTRL. Real hardware gives 2
-   cycles in place of 1 for a read of WRAM and of F_BANK_VAL, and no change to a fetch from FLASH1
-   (screen 29 of pk_timing_bench, probe 26). The kernel writes 0x21 before it programs a frame of
-   card data. See psemu_region_read_cycles in memory.c. */
-#define FLASH_WAIT2_SLOW_READ 0x20u
+/* Bit 5 of F_WAIT2 adds 1 cycle to each access to WRAM, and to each data read of FLASH_CTRL. Real
+   hardware gives 2 cycles in place of 1 for a read of WRAM and of F_BANK_VAL (screen 29 of
+   pk_timing_bench, probe 26), for a write to WRAM (probe 3E), and for an ARM fetch from WRAM
+   (probe 3F). A fetch from FLASH1 does not change (probe 26). The kernel writes 0x21 before it
+   programs a frame of card data. See bus_add_wait in memory.c. */
+#define FLASH_WAIT2_ADD_WAIT 0x20u
 
 /* Combines F_SN_LO and F_SN_HI the same way that SWI 0Ah
    (FlashReadSerial) does. */

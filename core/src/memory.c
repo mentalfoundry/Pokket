@@ -118,9 +118,18 @@ static uint32_t psemu_region_data_cycles(uint32_t addr) {
     return 2u;
 }
 
-uint32_t psemu_region_fetch_cycles(uint32_t addr, int thumb) {
+/* 1 while bit 5 of F_WAIT2 is set, and 0 if not. That bit adds 1 cycle to each access to WRAM, and
+   to each data read of FLASH_CTRL. See FLASH_WAIT2_ADD_WAIT in flash.h. */
+static uint32_t bus_add_wait(const psemu_bus_t *bus) {
+    return (bus->flash->wait2 & FLASH_WAIT2_ADD_WAIT) != 0u ? 1u : 0u;
+}
+
+uint32_t psemu_region_fetch_cycles(const psemu_bus_t *bus, uint32_t addr, int thumb) {
     if (addr < PSEMU_RAM_SIZE) {
-        return 1u; /* WRAM: 1 cycle, for ARM and for Thumb */
+        /* WRAM: 1 cycle, for ARM and for Thumb, and 1 more with bit 5 of F_WAIT2. Real hardware
+           confirms that cycle for an ARM fetch (screen 29 of pk_timing_bench, probe 3F). No test
+           covers a Thumb fetch with that bit, and this code uses the same rule for it. */
+        return 1u + bus_add_wait(bus);
     }
     if ((addr >= PSEMU_FLASH1_BASE && addr < PSEMU_FLASH1_BASE + PSEMU_FLASH_SIZE) ||
         (addr >= PSEMU_FLASH2_BASE && addr < PSEMU_FLASH2_BASE + PSEMU_FLASH_SIZE)) {
@@ -356,15 +365,18 @@ static void bus_write8_raw(psemu_bus_t *bus, uint32_t addr, uint8_t value) {
    (arm_exec.c and thumb_exec.c) uses the data-access functions. */
 
 /* The cost of a data read: the cost of the region, and 1 more cycle for a read of WRAM or of
-   FLASH_CTRL while bit 5 of F_WAIT2 is set (see FLASH_WAIT2_SLOW_READ in flash.h). Those two
-   regions are the regions with a cost of 1. No test covers a write or a fetch with that bit, thus
-   this code does not change their cost. */
+   FLASH_CTRL while bit 5 of F_WAIT2 is set. Those two regions are the regions with a cost of 1. */
 static uint32_t psemu_region_read_cycles(const psemu_bus_t *bus, uint32_t addr) {
     uint32_t cycles = psemu_region_data_cycles(addr);
-    if (cycles == 1u && (bus->flash->wait2 & FLASH_WAIT2_SLOW_READ) != 0u) {
-        cycles++;
-    }
-    return cycles;
+    return cycles == 1u ? cycles + bus_add_wait(bus) : cycles;
+}
+
+/* The cost of a data write: the cost of the region, and 1 more cycle for a write to WRAM while bit 5
+   of F_WAIT2 is set. No test covers a write to FLASH_CTRL with that bit, and this code does not
+   change its cost. */
+static uint32_t psemu_region_write_cycles(const psemu_bus_t *bus, uint32_t addr) {
+    uint32_t cycles = psemu_region_data_cycles(addr);
+    return addr < PSEMU_RAM_SIZE ? cycles + bus_add_wait(bus) : cycles;
 }
 
 uint8_t psemu_bus_read8(psemu_bus_t *bus, uint32_t addr) {
@@ -373,7 +385,7 @@ uint8_t psemu_bus_read8(psemu_bus_t *bus, uint32_t addr) {
 }
 
 void psemu_bus_write8(psemu_bus_t *bus, uint32_t addr, uint8_t value) {
-    bus->pending_cycles += psemu_region_data_cycles(addr);
+    bus->pending_cycles += psemu_region_write_cycles(bus, addr);
     bus_write8_raw(bus, addr, value);
 }
 
@@ -417,7 +429,7 @@ uint32_t psemu_bus_read32(psemu_bus_t *bus, uint32_t addr) {
 }
 
 void psemu_bus_write16(psemu_bus_t *bus, uint32_t addr, uint16_t value) {
-    bus->pending_cycles += psemu_region_data_cycles(addr);
+    bus->pending_cycles += psemu_region_write_cycles(bus, addr);
     bus_write8_raw(bus, addr, (uint8_t)value);
     bus_write8_raw(bus, addr + 1, (uint8_t)(value >> 8));
 }
@@ -425,7 +437,7 @@ void psemu_bus_write16(psemu_bus_t *bus, uint32_t addr, uint16_t value) {
 /* A 32-bit write goes to the aligned word. Real hardware confirms this for a Thumb PUSH with a
    misaligned SP (screen 23 of pk_timing_bench). */
 void psemu_bus_write32(psemu_bus_t *bus, uint32_t addr, uint32_t value) {
-    bus->pending_cycles += psemu_region_data_cycles(addr);
+    bus->pending_cycles += psemu_region_write_cycles(bus, addr);
     addr &= ~3u;
     bus_write8_raw(bus, addr, (uint8_t)value);
     bus_write8_raw(bus, addr + 1, (uint8_t)(value >> 8));
@@ -434,13 +446,13 @@ void psemu_bus_write32(psemu_bus_t *bus, uint32_t addr, uint32_t value) {
 }
 
 uint16_t psemu_bus_fetch16(psemu_bus_t *bus, uint32_t addr) {
-    bus->pending_cycles += psemu_region_fetch_cycles(addr, 1);
+    bus->pending_cycles += psemu_region_fetch_cycles(bus, addr, 1);
     return (uint16_t)(bus_read8_raw(bus, addr) | ((uint16_t)bus_read8_raw(bus, addr + 1) << 8));
 }
 
 /* The address is R15, with bit 1 if R15 has it. See bus_read32_raw for the result of a misaligned
    fetch. */
 uint32_t psemu_bus_fetch32(psemu_bus_t *bus, uint32_t addr) {
-    bus->pending_cycles += psemu_region_fetch_cycles(addr, 0);
+    bus->pending_cycles += psemu_region_fetch_cycles(bus, addr, 0);
     return bus_read32_raw(bus, addr);
 }

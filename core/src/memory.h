@@ -136,8 +136,9 @@ uint32_t psemu_bus_fetch32(psemu_bus_t *bus, uint32_t addr);
    pipeline-refill fetches (branches, PC writes, and exception entry) the
    same way that psemu_bus_fetch16 and psemu_bus_fetch32 do internally.
    See docs/hardware-notes.md, "Memory access timing", for the table and
-   its confirmed BIOS opcode fetch. */
-uint32_t psemu_region_fetch_cycles(uint32_t addr, int thumb);
+   its confirmed BIOS opcode fetch. The bus gives the state of F_WAIT2, which changes the cost of a
+   fetch from WRAM. */
+uint32_t psemu_region_fetch_cycles(const psemu_bus_t *bus, uint32_t addr, int thumb);
 
 /* TEMPORARY diagnostic flag. See memory.c. */
 extern int psemu_clk_trace_enabled;

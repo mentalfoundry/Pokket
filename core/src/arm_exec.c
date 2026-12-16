@@ -147,7 +147,7 @@ static void exec_data_processing(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
            new PC. Use the ARM or Thumb state that applies after this
            instruction executes. A "MOVS PC,..." that restores the SPSR
            can change that state. */
-        extra += 2u * psemu_region_fetch_cycles(cpu->r[15], (cpu->cpsr & CPSR_T) != 0);
+        extra += 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], (cpu->cpsr & CPSR_T) != 0);
     }
     if (extra) {
         arm7tdmi_add_cycles(cpu, extra);
@@ -296,7 +296,7 @@ static void exec_bx(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
        This emulator models the refill as 2 more fetches at the target.
        This hardware has no difference between an S cost and an N cost.
        See docs/hardware-notes.md. */
-    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->r[15], (cpu->cpsr & CPSR_T) != 0));
+    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], (cpu->cpsr & CPSR_T) != 0));
 }
 
 static void exec_mrs(arm7tdmi_t *cpu, uint32_t instr) {
@@ -441,7 +441,7 @@ static void exec_single_transfer(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
            the target was the PC. */
         uint32_t extra = 1u;
         if (rd == 15) {
-            extra += 2u * psemu_region_fetch_cycles(cpu->r[15], (cpu->cpsr & CPSR_T) != 0);
+            extra += 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], (cpu->cpsr & CPSR_T) != 0);
         }
         arm7tdmi_add_cycles(cpu, extra);
     }
@@ -536,7 +536,7 @@ static void exec_halfword_transfer(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc)
            exec_single_transfer. */
         uint32_t extra = 1u;
         if (rd == 15) {
-            extra += 2u * psemu_region_fetch_cycles(cpu->r[15], (cpu->cpsr & CPSR_T) != 0);
+            extra += 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], (cpu->cpsr & CPSR_T) != 0);
         }
         arm7tdmi_add_cycles(cpu, extra);
     }
@@ -612,7 +612,7 @@ static void exec_block_transfer_empty(arm7tdmi_t *cpu, int pre_index, int up, in
     }
     if (load) {
         /* The same "nS+1N+1I, plus a pipeline refill" shape as an LDM that loads the PC. */
-        arm7tdmi_add_cycles(cpu, 1u + 2u * psemu_region_fetch_cycles(cpu->r[15], (cpu->cpsr & CPSR_T) != 0));
+        arm7tdmi_add_cycles(cpu, 1u + 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], (cpu->cpsr & CPSR_T) != 0));
     }
 }
 
@@ -733,7 +733,7 @@ static void exec_block_transfer(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
            one of the loaded registers. */
         uint32_t extra = 1u;
         if (reg_list & 0x8000u) {
-            extra += 2u * psemu_region_fetch_cycles(cpu->r[15], (cpu->cpsr & CPSR_T) != 0);
+            extra += 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], (cpu->cpsr & CPSR_T) != 0);
         }
         arm7tdmi_add_cycles(cpu, extra);
     }
@@ -751,7 +751,7 @@ static void exec_branch(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
     /* B and BL cost 2S+1N. The first 1S is the opcode fetch, which this
        code already counted. The target is always in the ARM state,
        because a simple branch does not change the instruction set. */
-    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(target, 0));
+    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, target, 0));
 }
 
 void arm_execute(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
@@ -821,7 +821,7 @@ void arm_execute(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
     if ((instr & 0x0F000000u) == 0x0F000000u) {
         arm_enter_exception(cpu, ARM_MODE_SVC, SWI_VECTOR, pc + 4u);
         /* Exception entry pipeline refill: same shape as B/BL above. */
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(SWI_VECTOR, 0));
+        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, SWI_VECTOR, 0));
         return;
     }
     cpu->unimplemented = 1;

@@ -271,7 +271,7 @@ static void exec_hi_reg_ops(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc) {
            state. On a real ARMv4T, an ADD or a MOV to the PC does not
            change the instruction set. It only jumps in the current
            state. */
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->r[15], (cpu->cpsr & CPSR_T) != 0));
+        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], (cpu->cpsr & CPSR_T) != 0));
     }
 }
 
@@ -447,7 +447,7 @@ static void exec_push_pop(arm7tdmi_t *cpu, uint16_t instr) {
            the PC. */
         uint32_t extra_cycles = 1u;
         if (extra) {
-            extra_cycles += 2u * psemu_region_fetch_cycles(cpu->r[15], 1);
+            extra_cycles += 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], 1);
         }
         arm7tdmi_add_cycles(cpu, extra_cycles);
     } else { /* PUSH: low registers at the lowest addresses, LR just below the old SP */
@@ -493,7 +493,7 @@ static void exec_multiple_transfer(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc)
                 return; /* a data abort. See exec_single_transfer in arm_exec.c. */
             }
             cpu->r[15] = value & ~1u;
-            arm7tdmi_add_cycles(cpu, 1u + 2u * psemu_region_fetch_cycles(cpu->r[15], 1));
+            arm7tdmi_add_cycles(cpu, 1u + 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], 1));
         } else {
             psemu_bus_write32(cpu->bus, addr, pc + 6u);
         }
@@ -550,20 +550,20 @@ static void exec_conditional_branch(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc
        the opcode fetch, which this code already counted. A branch that the
        CPU does not take returned above, with no extra cost. The CPU stays
        in the Thumb state. */
-    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->r[15], 1));
+    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], 1));
 }
 
 static void exec_thumb_swi(arm7tdmi_t *cpu, uint32_t pc) {
     arm_enter_exception(cpu, ARM_MODE_SVC, THUMB_SWI_VECTOR, pc + 2u);
     /* Exception entry always goes to the ARM state.
        The pipeline-refill fetch cost uses the ARM-mode table. */
-    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(THUMB_SWI_VECTOR, 0));
+    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, THUMB_SWI_VECTOR, 0));
 }
 
 static void exec_unconditional_branch(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc) {
     int32_t offset = (int32_t)sign_extend(instr & 0x7FFu, 11) * 2;
     cpu->r[15] = (pc + 4u) + (uint32_t)offset;
-    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->r[15], 1));
+    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], 1));
 }
 
 static void exec_long_branch_link(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc) {
@@ -588,7 +588,7 @@ static void exec_long_branch_link(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc) 
         cpu->r[14] = (pc + 2u) | 1u;
         cpu->r[15] = target;
         /* The second half actually branches: 2S+1N pipeline refill. */
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->r[15], 1));
+        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, cpu->r[15], 1));
     }
 }
 

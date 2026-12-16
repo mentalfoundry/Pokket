@@ -3499,17 +3499,19 @@ static void test_thumb_bx_to_arm_keeps_bit_1(void) {
     printf("test_thumb_bx_to_arm_keeps_bit_1 OK\n");
 }
 
-static void test_f_wait2_bit_5_slows_reads(void) {
-    /* Bit 5 of F_WAIT2 adds 1 cycle to a data read of WRAM and of F_BANK_VAL (screen 29, probe 26).
-       A read of FLASH2 does not change. */
-    const uint32_t addrs[3] = {0x200u, PSEMU_FLASH_CTRL_BASE + 0x100u, PSEMU_FLASH2_BASE};
-    const uint32_t added[3] = {1u, 1u, 0u};
+static void test_f_wait2_bit_5_slows_wram(void) {
+    /* Bit 5 of F_WAIT2 adds 1 cycle to each access to WRAM, and to a data read of F_BANK_VAL (screen
+       29, probes 26, 3E, and 3F). The code runs in WRAM, thus each instruction also gets 1 more cycle
+       for its fetch. A read of FLASH2 does not change. */
+    const uint32_t instrs[5] = {0xE1A00000u, 0xE5901000u, 0xE5901000u, 0xE5901000u, 0xE5801000u};
+    const uint32_t addrs[5] = {0u, 0x200u, PSEMU_FLASH_CTRL_BASE + 0x100u, PSEMU_FLASH2_BASE, 0x200u};
+    const uint32_t added[5] = {1u, 2u, 2u, 1u, 2u}; /* MOV r0,r0, three LDR r1,[r0], STR r1,[r0] */
     int i;
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 5; i++) {
         psemu_t *ps = make_arm_cpu();
         uint32_t fast, slow;
-        put32(ps, 0x00, 0xE5901000u); /* LDR r1, [r0] */
-        put32(ps, 0x04, 0xE5901000u);
+        put32(ps, 0x00, instrs[i]);
+        put32(ps, 0x04, instrs[i]);
         ps->cpu.r[0] = addrs[i];
         fast = arm7tdmi_step(&ps->cpu);
         psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, 0x20u);
@@ -3517,7 +3519,7 @@ static void test_f_wait2_bit_5_slows_reads(void) {
         assert(slow == fast + added[i]);
         psemu_destroy(ps);
     }
-    printf("test_f_wait2_bit_5_slows_reads OK\n");
+    printf("test_f_wait2_bit_5_slows_wram OK\n");
 }
 
 static void test_flash_ctrl_read_values(void) {
@@ -3622,7 +3624,7 @@ int main(void) {
     test_misaligned_word_access_in_flash2();
     test_aborted_ldm_writes_the_base();
     test_thumb_bx_to_arm_keeps_bit_1();
-    test_f_wait2_bit_5_slows_reads();
+    test_f_wait2_bit_5_slows_wram();
     test_flash_ctrl_read_values();
     printf("all cpu tests passed\n");
     return 0;

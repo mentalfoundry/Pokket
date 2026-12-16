@@ -242,7 +242,7 @@ void arm_enter_undefined(arm7tdmi_t *cpu, uint32_t return_addr) {
        pipeline refill at the vector, and 1 internal cycle. No test on real hardware measures that
        cost. */
     arm_enter_exception(cpu, ARM_MODE_UND, ARM_UND_VECTOR, return_addr);
-    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(ARM_UND_VECTOR, 0) + 1u);
+    arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_UND_VECTOR, 0) + 1u);
 }
 
 uint32_t psemu_debug_current_pc = 0;
@@ -297,7 +297,7 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
         /* Exception entry is a pipeline refill: two ARM-state fetches at
            the vector. This is the same "2S+1N" shape as an SWI or a
            branch. See docs/hardware-notes.md, "Memory access timing". */
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(ARM_FIQ_VECTOR, 0));
+        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_FIQ_VECTOR, 0));
         return cpu->bus->pending_cycles;
     }
     /* On real hardware, IRQ is level-triggered. It is hold & enable &
@@ -311,7 +311,7 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
            convention: LR_irq is the address of the next instruction,
            plus 4. */
         arm_enter_exception(cpu, ARM_MODE_IRQ, ARM_IRQ_VECTOR, cpu->r[15] + 4u);
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(ARM_IRQ_VECTOR, 0));
+        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_IRQ_VECTOR, 0));
         return cpu->bus->pending_cycles;
     }
     uint32_t pc = cpu->r[15];
@@ -333,7 +333,7 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
            exception entries. */
         cpu->bus->access_abort = 0;
         arm_enter_exception(cpu, ARM_MODE_ABT, ARM_PABT_VECTOR, pc + 4u);
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(ARM_PABT_VECTOR, 0));
+        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_PABT_VECTOR, 0));
         return cpu->bus->pending_cycles;
     }
     if (thumb) {
@@ -350,7 +350,7 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
            (screen 29, probes 11, 13, and 35). */
         cpu->bus->access_abort = 0;
         arm_enter_exception(cpu, ARM_MODE_ABT, ARM_DABT_VECTOR, pc + 8u);
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(ARM_DABT_VECTOR, 0));
+        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_DABT_VECTOR, 0));
     }
     return cpu->bus->pending_cycles;
 }
