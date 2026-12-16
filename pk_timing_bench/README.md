@@ -237,7 +237,7 @@ The two rows use different divisors deliberately. A running pulse is a full seco
 
 ### Screen 13: does bit 0 of CLK control (0x0B000004) stop the CPU?
 
-Each other screen here reports a number that it measured at startup. This screen is interactive. **UP selects the next mode, and DOWN runs the selected mode.** The digit after the `D` at the top is the selected mode, in hex: mode 10 shows `A`, and mode 14 shows `E`. Mode 0 is the stop test that the paragraphs below describe. The measured quantity is the time that the CPU stayed stopped. On a device with no other input, only a button press from a person ends that time.
+Each other screen here reports a number that it measured at startup. This screen is interactive. **UP selects the next mode, and DOWN runs the selected mode.** The digit after the `D` at the top is the selected mode, in hex: mode 10 shows `A`, and mode 15 shows `F`. Mode 0 is the stop test that the paragraphs below describe. The measured quantity is the time that the CPU stayed stopped. On a device with no other input, only a button press from a person ends that time.
 
 **The reason for this screen.** A real commercial app arms an idle timer. When that timer expires and no button is down, the app writes `1` to this register. That write is the last step of a power-down sequence. The earlier steps turn the sound off, mask the RTC interrupt, and turn the display off. Real hardware sleeps at that point, which a test confirms: the screen blanks, and a button press brings it back. But *that this register is the register that stops the CPU* was an inference from the writes next to it. This screen tests the write alone, with no other part of that sequence. No quantity of tracing of the real app can give that separation. See "CLK control" in [docs/hardware-notes.md](../docs/hardware-notes.md).
 
@@ -264,6 +264,7 @@ Each other screen here reports a number that it measured at startup. This screen
 | 12 (`C`) | `stop_test_rtc` | none | the RTC request at each edge of the RTC line. This mode does not stop the CPU. |
 | 13 (`D`) | `stop_test_rtc_wake` | the RTC and ACTION | a stop: does the RTC wake the CPU? |
 | 14 (`E`) | `stop_test_rearm` | Timer2 | the cost of the rearm method of the serial-carrying app. This mode does not stop the CPU. |
+| 15 (`F`) | `stop_test_rtc_wake_hold` | the RTC and ACTION | the stop of mode 13, with a read of the interrupt controller after the wake, and no mask for approximately 8 ms |
 
 **Mode 1, the masked mode.** Timer1 stays masked, and the handler acknowledges only the buttons. Thus a Timer1 request stays in the hold register of the interrupt controller, and the screen reads it. Each of the four rows is one sample, in the form `CH00NNNN`: `C` is the Timer1 control (`6` = /512 and enabled), `H` is the Timer1 bit of the hold register (`1` = a request), and `NNNN` is the Timer1 count. Row 1 is before the test changes Timer1, row 2 is immediately after the arm and an acknowledge, row 3 is immediately before the store, and row 4 is immediately after the wake. This emulator gives `0000035B`, `600003E7`, `600003DB`, and `61000222`. Row 4 shows a request, because Timer1 counts while ACTION stays down after the wake, the same as on real hardware.
 
@@ -327,9 +328,20 @@ These results use the cycle costs of this emulator. A result that agrees with no
 | 3 | the RTC time register at the first interrupt after the store |
 | 4 | the number of interrupts after the store |
 
-An RTC wake gives a first interrupt with `0200` and no `0001` in the hold half, approximately 1 second after the store. This emulator gives `00001920`, `02000200`, `06000020`, and `00000001`: the RTC wakes the CPU 1 second after the store. On real hardware, the RTC wakes the CPU 1 second after the store, but no interrupt occurs before the mode masks each source. See [VERIFICATION.md](VERIFICATION.md). The rows of modes 13 and 14 are the same words, thus the rows show the mode that ran last.
+An RTC wake gives a first interrupt with `0200` and no `0001` in the hold half, approximately 1 second after the store. This emulator gives `00001920`, `02000200`, `06000020`, and `00000001`: the RTC wakes the CPU 1 second after the store. On real hardware, the RTC wakes the CPU 1 second after the store, but no interrupt occurs before the mode masks each source. See [VERIFICATION.md](VERIFICATION.md). The rows of modes 13, 14, and 15 are the same words, thus the rows show the mode that ran last.
 
-**Mode 14 (`E`), the rearm of the serial-carrying app.** This mode does not write `CLK control`, and it needs no button after the press of DOWN that starts it. That app arms Timer2 with `1200 - 184 = 1016`. Its FIQ handler disables Timer2, writes the period, and enables Timer2 again. The enable loads the count from the period, thus the time from the expiry to the enable adds to each period. The mode measures 64 periods of 1016 at /2, with Timer0 at /32, the same as screen 10. Row 1 uses the handler of screen 10, which writes the period and does not disable Timer2. Row 2 uses a handler that disables Timer2, writes the period, and enables it again. **(row 2 - row 1) / 4 is the added Timer2 ticks for each period.** If that value is near 184, the rearm method gives the `184`. Rows 3 and 4 are 0. This emulator gives `00000FE4` and `00001090`: 43 added ticks for each period.
+**Mode 14 (`E`), the rearm of the serial-carrying app.** This mode does not write `CLK control`, and it needs no button after the press of DOWN that starts it. That app arms Timer2 with `1200 - 184 = 1016`. Its FIQ handler disables Timer2, writes the period, and enables Timer2 again. The enable loads the count from the period, thus the time from the expiry to the enable adds to each period. The mode measures 64 periods of 1016 at /2, with Timer0 at /32, the same as screen 10. Row 1 uses the handler of screen 10, which writes the period and does not disable Timer2. Row 2 uses a handler that disables Timer2, writes the period, and enables it again. **(row 2 - row 1) / 4 is the added Timer2 ticks for each period.** Rows 3 and 4 come from a third measurement, with the handler of row 2 and two reads of the Timer2 count: row 3 at the entry of the handler, and row 4 immediately before the disable. Timer2 counts down from the period after the expiry, thus **1016 - row 3** is the Timer2 ticks from the expiry to the entry, and **1016 - row 4** is the ticks to the disable. The two reads add time to that measurement only. The last period gives the rows. This emulator gives `00000FE4`, `00001090`, `000003D9`, and `000003CA`: 43 added ticks for each period, 31 ticks to the entry, and 46 ticks to the disable.
+
+**Mode 15 (`F`), the INTC after an RTC wake.** **Press DOWN, then do not touch the device for approximately 10 seconds.** The mode makes the same stop as mode 13. But two `MOV`s follow the store, and the CPU executes both before the stop. Thus the two `LDR`s after them read the hold register and the status register immediately after the wake. The mode then waits for approximately 8 ms with the RTC and ACTION unmasked, and the IRQ callback counts each call. If the bar stays, press ACTION.
+
+| row | meaning |
+|---|---|
+| 1 | the RTC seconds (BCD) before the store (the 2 digits before the last 2) and after the wake (the last 2 digits) |
+| 2 | the hold register (high 4 digits) and the status register (low 4 digits), in the first reads after the wake |
+| 3 | the hold register and the status register at the first call of the callback after the store. `FFFFFFFF` if no call occurred |
+| 4 | bits 0 to 7 of the CPSR after the wake (digits 3 and 4), and the number of calls after the store (the last 4 digits) |
+
+`0200` in row 2 shows that the RTC request is in the hold register at the wake. Then row 3 and row 4 show if the CPU takes that interrupt in the 8 ms, and row 4 shows if the I bit (`80`) of the CPSR is set. This emulator gives `00002930`, `00000200`, `02000200`, and `00100001`: the CPU takes the interrupt before the first read, thus row 2 has no request, and row 3 has the RTC.
 
 **Mode 5, the hold bit of a held button.** This mode does not write `CLK control`. **Press DOWN, and keep it down for approximately 2 seconds, then release it.** That press starts the mode, and the mode reads the interrupt controller while DOWN is still down. It masks each source, thus no interrupt occurs. Each row is the hold register (the high 4 digits) and the status register (the low 4 digits). DOWN is `0008` in each register.
 
@@ -604,6 +616,9 @@ This screen runs nothing when it is drawn. **UP** selects the next probe, and **
 | 35 | a Thumb `LDR` from `0x02006000` | a trap `05`. Row 2: LR minus the address of the `LDR`. Row 3: the CPSR, with the T bit |
 | 36 | Thumb code at the end of the app, which runs into `0x02006000` | a trap `04`. Row 2: LR minus `0x02006000` |
 | 37 | a Thumb `BX` to the target of probe A + 2, an ARM address with bit 1 set | row 2: `8` if the `BX` clears bit 1, `A` if bit 1 stays |
+| 38 to 3D | the same as 25, with one bit of `F_WAIT2` for each probe: `02`, `04`, `08`, `10`, `40`, and `80`. Probes 28 and 29 write three of these bits each, and both stop the device. See `probe_wait2_one` | the same rows as 25. If the device stops, row 1 is `xxFF0000`, and the probe number gives the bit |
+| 3E | 500 writes to WRAM, with `F_WAIT2 = 0` and `0x20`. See `probe_wait2_write` | rows 2 and 3: the ticks with each value |
+| 3F | 400 loops of four `MOV`s that run in WRAM, with `F_WAIT2 = 0` and `0x20`. See `probe_wait2_wram_fetch` | rows 2 and 3: the ticks with each value |
 
 The word at the target is `MOV r1,PC`, and each other word near the target is `BX r3`, which returns to the app. Probes 3 to 5 show how each memory region answers a word read at an address 2 above a word boundary. A difference between FLASH1 and WRAM in probes 6 to D then points to the memory, and not to the CPU.
 

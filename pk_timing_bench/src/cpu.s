@@ -778,6 +778,12 @@ und_thumb_insn:
 @  36  Thumb code that runs into 0x02006000. A trap gives row 2 = LR minus 0x02006000.
 @  37  a Thumb BX to the target of probe A + 2: an ARM address with bit 1 set. Row 2 is r1 minus the
 @      target, the same as probe A.
+@  38 to 3D  the same as 25, with one bit of F_WAIT2 each: 0x02, 0x04, 0x08, 0x10, 0x40, and 0x80.
+@      If the device stops, row 1 gives the probe, and thus the bit. See probe_wait2_one.
+@  3E  WAIT_READS writes to WRAM, with F_WAIT2 = 0 (row 2) and 0x20 (row 3). See
+@      probe_wait2_write.
+@  3F  WAIT_FETCHES loops of four MOVs in WRAM, with F_WAIT2 = 0 (row 2) and 0x20 (row 3). See
+@      probe_wait2_wram_fetch.
 @ In probes 0 and 6 to D, the word at the target is MOV r1,PC, and each other word of probe_pad is
 @ BX r3. r3 holds the address of probe_pc_back. If the probe returns, row 2 is r1 minus the aligned
 @ target: 8 if R15 was aligned, A if not, and 0 if MOV r1,PC did not execute.
@@ -1658,6 +1664,7 @@ draw_stop_rows:
 @  12  stop_test_rtc        the RTC request at each edge of the RTC line, with each source masked
 @  13  stop_test_rtc_wake   a stop with the RTC and ACTION unmasked: does the RTC wake the CPU?
 @  14  stop_test_rearm      the cost of a Timer2 rearm with a disable and an enable, over FIQ
+@  15  stop_test_rtc_wake_hold  the stop of mode 13, with a read of the INTC after the wake, and no mask
 @ -> r1 = 1 if this function used a press, and 0 if not. Keeps r0 and r4 to r11.
     .global stop_buttons
 stop_buttons:
@@ -1710,6 +1717,7 @@ stop_modes:
     .word stop_test_rtc         @ 12
     .word stop_test_rtc_wake    @ 13
     .word stop_test_rearm       @ 14
+    .word stop_test_rtc_wake_hold @ 15
 
 @ The masked mode of screen 13. It is the same as stop_test_phased, but Timer1 stays masked. Only
 @ ACTION is unmasked, for the wake, and its handler acknowledges only the buttons. Thus each Timer1
@@ -1769,6 +1777,7 @@ stop_rows:
     .word WRAM_STOP_M10
     .word WRAM_STOP_M11
     .word WRAM_STOP_M12
+    .word WRAM_STOP_M13
     .word WRAM_STOP_M13
     .word WRAM_STOP_M13
 
@@ -2745,6 +2754,14 @@ probe_table:
     .word probe_thumb_dabt      @ 35
     .word probe_thumb_pabt      @ 36
     .word probe_thumb_bx        @ 37
+    .word probe_wait2_02        @ 38
+    .word probe_wait2_04        @ 39
+    .word probe_wait2_08        @ 3A
+    .word probe_wait2_10        @ 3B
+    .word probe_wait2_40        @ 3C
+    .word probe_wait2_80        @ 3D
+    .word probe_wait2_write     @ 3E
+    .word probe_wait2_wram_fetch @ 3F
 
 @ Probe 23. Reads the flash control registers, and writes nothing.
 probe_flash_regs_a:
@@ -3358,6 +3375,8 @@ stop_test_rearm:
     ldr r0, =rearm_disable_handler
     bl rearm_measure
     str r0, [r9, #4]
+    ldr r0, =rearm_count_handler        @ rows 3 and 4
+    bl rearm_measure
 
     ldr r0, =TIMER0_BASE                @ write Timer0 back
     mov r1, #0
@@ -3447,6 +3466,259 @@ rearm_disable_handler:
     add r1, r1, #1
     str r1, [r0]
     pop {r0, r1, pc}
+    .ltorg
+
+@ The FIQ callback of rows 3 and 4 of mode 14. The same as rearm_disable_handler, with a read of the
+@ Timer2 count at the entry (row 3) and immediately before the disable (row 4). Timer2 counts down
+@ from the period after the expiry, thus the period minus each count is the Timer2 ticks from the
+@ expiry to that read. The last period gives the rows.
+rearm_count_handler:
+    push {r0, r1, r2, lr}
+    ldr r0, =TIMER2_BASE
+    ldr r1, [r0, #4]
+    ldr r2, =WRAM_STOP_M13
+    str r1, [r2, #8]                    @ row 3: the count at the entry
+    ldr r0, =INTC_BASE
+    ldr r1, [r0]
+    str r1, [r0, #0x10]                 @ acknowledge each pending source
+    ldr r0, =TIMER2_BASE
+    ldr r1, [r0, #4]
+    str r1, [r2, #12]                   @ row 4: the count before the disable
+    mov r1, #0
+    str r1, [r0, #8]                    @ disable
+    ldr r1, =EXP8_TIMER_PERIOD
+    str r1, [r0]                        @ the period
+    mov r1, #EXP8_TIMER_CTRL
+    str r1, [r0, #8]                    @ enable
+    ldr r0, =WRAM_REARM2_COUNTER
+    ldr r1, [r0]
+    add r1, r1, #1
+    str r1, [r0]
+    pop {r0, r1, r2, pc}
+    .ltorg
+
+@ ---------------------------------------------------------------------------------------------
+@ Mode 15 of screen 13 (F). The same stop as mode 13, but the mode reads the INTC immediately after
+@ the wake, and it masks no source until approximately 8 ms after the wake. Two MOVs follow the
+@ store. The CPU executes both before the stop (see "CLK control" in docs/hardware-notes.md), thus
+@ the two LDRs after them are the first reads after the wake. The IRQ callback counts each call
+@ after the store:
+@   Row 1: the RTC seconds (BCD) before the store (bits 8 to 15) and after the wake (bits 0 to 7).
+@   Row 2: the hold register (bits 16 to 31) and the status register (bits 0 to 15), in the first
+@          reads after the wake. 0200 in the hold half is the RTC, and 0001 is ACTION.
+@   Row 3: the hold register and the status register at the first call after the store. FFFFFFFF
+@          if no call occurred.
+@   Row 4: bits 0 to 7 of the CPSR after the wake (bits 16 to 23), and the number of calls after
+@          the store (bits 0 to 15).
+stop_test_rtc_wake_hold:
+    push {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    ldr r9, =WRAM_STOP_M13
+    mov r0, #0
+    str r0, [r9]
+    str r0, [r9, #4]
+    str r0, [r9, #12]
+    mvn r0, #0
+    str r0, [r9, #8]
+    ldr r0, =WRAM_STOP_M13_PHASE
+    mov r1, #0
+    str r1, [r0]
+
+    ldr r0, =rtc_wake_hold_handler
+    adr lr, 1f
+    ldr r1, =register_irq_handler
+    bx r1
+1:  ldr r4, =INTC_BASE
+    mvn r0, #0
+    str r0, [r4, #0xC]                  @ mask each source
+    str r0, [r4, #0x10]                 @ and acknowledge it
+    ldr r0, =(INT_RTC_BIT | 1)          @ unmask the RTC and ACTION
+    str r0, [r4, #8]
+    bl stop_bar
+
+    mov r0, #0                          @ wait for a rising edge of the RTC line
+    bl rtc_wait_level
+    mov r0, #INT_RTC_BIT
+    bl rtc_wait_level
+    mov r0, #INT_RTC_BIT                @ acknowledge the request of that edge
+    str r0, [r4, #0x10]
+    ldr r0, =RTC_TIME_ADDR
+    ldr r5, [r0]
+    and r5, r5, #0xFF                   @ the seconds before the store
+    ldr r2, =WRAM_STOP_M13_PHASE
+    mov r3, #1
+    ldr r0, =CLK_CONTROL_ADDR
+    mov r1, #1
+    str r3, [r2]                        @ phase 1
+    str r1, [r0]                        @ the store under test
+    mov r0, r0                          @ the stop occurs after these two MOVs
+    mov r0, r0
+    ldr r7, [r4]                        @ the hold register, after the wake
+    ldr r8, [r4, #4]                    @ the status register
+    mrs r10, cpsr
+    ldr r0, =RTC_TIME_ADDR
+    ldr r6, [r0]
+    and r6, r6, #0xFF                   @ the seconds after the wake
+    ldr r0, =RTC_WAKE_WAIT              @ the wait, with the RTC and ACTION unmasked
+2:  subs r0, r0, #1
+    bne 2b
+    mvn r0, #0
+    str r0, [r4, #0xC]                  @ mask and acknowledge each source
+    str r0, [r4, #0x10]
+    orr r5, r6, r5, lsl #8
+    str r5, [r9]                        @ row 1
+    mov r7, r7, lsl #16
+    mov r8, r8, lsl #16
+    orr r7, r7, r8, lsr #16
+    str r7, [r9, #4]                    @ row 2
+    and r10, r10, #0xFF
+    ldr r0, [r9, #12]
+    orr r0, r0, r10, lsl #16
+    str r0, [r9, #12]                   @ row 4
+    mov r0, #0                          @ remove the handler
+    adr lr, 3f
+    ldr r1, =register_irq_handler
+    bx r1
+3:  pop {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    bx lr
+    .ltorg
+
+@ The IRQ callback of mode 15. It acknowledges each pending source. After the store, it counts each
+@ call, and it records the hold register and the status register at the first call (row 3).
+rtc_wake_hold_handler:
+    push {r0, r1, r2, r3, lr}
+    ldr r0, =INTC_BASE
+    ldr r1, [r0]                        @ the hold register
+    ldr r2, [r0, #4]                    @ the status register
+    str r1, [r0, #0x10]
+    ldr r0, =WRAM_STOP_M13_PHASE
+    ldr r0, [r0]
+    cmp r0, #0
+    beq 9f
+    ldr r0, =WRAM_STOP_M13
+    ldr r3, [r0, #12]
+    add r3, r3, #1
+    str r3, [r0, #12]                   @ row 4
+    cmp r3, #1
+    bne 9f
+    mov r1, r1, lsl #16
+    mov r2, r2, lsl #16
+    orr r1, r1, r2, lsr #16
+    str r1, [r0, #8]                    @ row 3
+9:  pop {r0, r1, r2, r3, pc}
+    .ltorg
+
+@ ---------------------------------------------------------------------------------------------
+@ Probes 38 to 3D: the three loops of probe 25, with one bit of F_WAIT2 for each probe, then 0 in
+@ the register. Each probe writes only one bit, thus if the device stops, row 1 gives the bit.
+probe_wait2_02:
+    mov r5, #0x02
+    b probe_wait2_one
+probe_wait2_04:
+    mov r5, #0x04
+    b probe_wait2_one
+probe_wait2_08:
+    mov r5, #0x08
+    b probe_wait2_one
+probe_wait2_10:
+    mov r5, #0x10
+    b probe_wait2_one
+probe_wait2_40:
+    mov r5, #0x40
+    b probe_wait2_one
+probe_wait2_80:
+    mov r5, #0x80
+probe_wait2_one:
+    ldr r4, =FLASH_CTRL_BASE + 0x10
+    b probe_wait_three
+
+@ r0 = an address -> r0 = the Timer0 ticks of WAIT_READS writes to that address. Uses r1 to r3 and
+@ r12. Each iteration is an STR, a SUBS, and a BNE, in FLASH1.
+wait_write_loop:
+    push {r4, lr}
+    ldr r12, =TIMER0_BASE
+    ldr r2, =WAIT_READS
+    ldr r4, [r12, #4]
+1:  str r3, [r0]
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, [r12, #4]
+    sub r0, r4, r1                      @ Timer0 counts down
+    mov r0, r0, lsl #16
+    mov r0, r0, lsr #16
+    pop {r4, pc}
+
+@ Probe 3E. The write loop to WRAM, with F_WAIT2 = 0 (row 2) and 0x20 (row 3). Then F_WAIT2 is 0.
+probe_wait2_write:
+    ldr r4, =FLASH_CTRL_BASE + 0x10
+    bl wait_timer_start
+    ldr r0, =WRAM_CPU_DATA
+    bl wait_write_loop
+    mov r7, r0
+    mov r0, #0x20
+    str r0, [r4]
+    ldr r0, =WRAM_CPU_DATA
+    bl wait_write_loop
+    mov r8, r0
+    mov r0, #0
+    str r0, [r4]
+    bl wait_timer_stop
+    mov r1, r7
+    mov r2, r8
+    mov r3, #0
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ The loop of wait_fetch_loop, for a copy in WRAM_PROBE_PAD. r2 = the iterations.
+wram_fetch_code:
+1:  mov r3, r3
+    mov r3, r3
+    mov r3, r3
+    mov r3, r3
+    subs r2, r2, #1
+    bne 1b
+    bx lr
+wram_fetch_code_end:
+
+@ -> r0 = the Timer0 ticks of WAIT_FETCHES loops of the copy of wram_fetch_code in WRAM_PROBE_PAD.
+@ Uses r1 to r3 and r12.
+wait_wram_fetch_loop:
+    push {r4, lr}
+    ldr r12, =TIMER0_BASE
+    ldr r2, =WAIT_FETCHES
+    ldr r1, =WRAM_PROBE_PAD
+    ldr r4, [r12, #4]
+    adr lr, 1f
+    bx r1
+1:  ldr r1, [r12, #4]
+    sub r0, r4, r1                      @ Timer0 counts down
+    mov r0, r0, lsl #16
+    mov r0, r0, lsr #16
+    pop {r4, pc}
+
+@ Probe 3F. The fetch loop in WRAM, with F_WAIT2 = 0 (row 2) and 0x20 (row 3). Then F_WAIT2 is 0.
+@ The copy replaces the WRAM target of probes A to D, which probe_run writes again for each probe.
+probe_wait2_wram_fetch:
+    ldr r0, =WRAM_PROBE_PAD
+    ldr r1, =wram_fetch_code
+    mov r2, #(wram_fetch_code_end - wram_fetch_code) / 4
+    bl memcpy_words
+    ldr r4, =FLASH_CTRL_BASE + 0x10
+    bl wait_timer_start
+    bl wait_wram_fetch_loop
+    mov r7, r0
+    mov r0, #0x20
+    str r0, [r4]
+    bl wait_wram_fetch_loop
+    mov r8, r0
+    mov r0, #0
+    str r0, [r4]
+    bl wait_timer_stop
+    mov r1, r7
+    mov r2, r8
+    mov r3, #0
+    mov r0, #1
+    b probe_finish
     .ltorg
 
 @ The last 16 bytes of the app (see link.ld): the data of probe 34, and the Thumb code of probe 36,

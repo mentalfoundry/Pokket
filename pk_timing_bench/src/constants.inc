@@ -357,7 +357,7 @@
 .equ WRAM_PROBE_T1,          0x640
 @ 8 words: the WRAM copy of the probe target. See probe_pad in cpu.s.
 .equ WRAM_PROBE_PAD,         0x650
-.equ PROBE_COUNT,            56
+.equ PROBE_COUNT,            64
 @ The flash control registers: +0 (the command and status), +4, +8 (F_BANK_FLG), +0xC (F_WAIT1),
 @ +0x10 (F_WAIT2), and +0x100 (F_BANK_VAL, 16 words). See probes 23 to 2B in cpu.s.
 .equ FLASH_CTRL_BASE,        0x06000000
@@ -387,7 +387,7 @@
 @ The selected mode of screen 13 (0 to STOP_MODE_COUNT - 1). Up selects the next mode, and Down
 @ runs it. See stop_buttons in cpu.s.
 .equ WRAM_STOP_MODE,         0x694
-.equ STOP_MODE_COUNT,        15
+.equ STOP_MODE_COUNT,        16
 @ 4 words: the four rows of mode 1, the masked mode. See stop_test_masked in cpu.s.
 .equ WRAM_STOP_MASKED,       0x698
 @ 4 words each: the four rows of modes 2, 3, and 4. See stop_test_instr and stop_test_capture.
@@ -409,11 +409,16 @@
 .equ WRAM_CAP_PH,            WRAM_CPU_BUF + 0x20
 @ 4 words: the four rows of mode 11 of screen 13. See stop_test_wram in cpu.s.
 .equ WRAM_STOP_M11,          0x6D8
-@ 4 words: the four rows of modes 13 and 14 of screen 13. The two modes use the same rows, thus the
-@ rows show the mode that ran last. See stop_test_rtc_wake and stop_test_rearm in cpu.s.
+@ 4 words: the four rows of modes 13, 14, and 15 of screen 13. The three modes use the same rows,
+@ thus the rows show the mode that ran last. See stop_test_rtc_wake, stop_test_rearm, and
+@ stop_test_rtc_wake_hold in cpu.s.
 .equ WRAM_STOP_M13,          0x6E8
-@ The phase of mode 13: 0 before the store, 1 after it. See rtc_wake_handler in cpu.s.
+@ The phase of modes 13 and 15: 0 before the store, 1 after it. See rtc_wake_handler and
+@ rtc_wake_hold_handler in cpu.s.
 .equ WRAM_STOP_M13_PHASE,    0x6F8
+@ The iterations of the wait of mode 15 after the wake. Each iteration is a SUBS and a BNE in
+@ FLASH, 8 cycles in this emulator, thus the wait is approximately 8 ms at CLK_MODE 7.
+.equ RTC_WAKE_WAIT,          0x1000
 @ 4 words each: the four rows of modes 7 to 10 and 12 of screen 13. See stop_test_instr,
 @ stop_test_unmask, stop_test_release, stop_test_window, and stop_test_rtc in cpu.s. These words
 @ are below the app stack, which starts at 0x800 and grows down. In tools/bench_probe.c runs of

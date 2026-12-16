@@ -183,14 +183,22 @@ On real hardware, an acknowledge clears the RTC request, the rising edge of the 
 
 On real hardware, the bar goes away by itself approximately 1 second after the store, and the RTC seconds increase by 1. Thus the next rising edge of the RTC line wakes the CPU. This emulator gives the same wake. On real hardware, the IRQ callback does not run after the store: the mode masks and acknowledges each source in the fourth instruction after the store, and no interrupt occurs before that mask. In this emulator, the callback records the RTC request immediately after the wake. The difference in the first columns is only the RTC time at the start of each run. This mode does not show if the wake comes before the interrupt with a delay of more than four instructions, or if the wake does not come through the interrupt controller.
 
-**Mode 14, the rearm of the serial-carrying app.** Row 1 is 64 periods with the handler of screen 10. Row 2 is 64 periods with a handler that disables Timer2, writes the period, and enables Timer2. Both are Timer0 ticks at /32.
+**Mode 14, the rearm of the serial-carrying app.** Row 1 is 64 periods with the handler of screen 10. Row 2 is 64 periods with a handler that disables Timer2, writes the period, and enables Timer2. Both are Timer0 ticks at /32. Rows 3 and 4 are the Timer2 count at the entry of that handler and immediately before the disable, in a third measurement. The build of the real-hardware run has no rows 3 and 4, and no real-hardware run of them has occurred.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
-| Real hardware, six runs | `0x00000FE3` to `0x00000FE4` | `0x000010A7` to `0x000010AC` | `0x00000000` | `0x00000000` | 2026-12-16 |
-| This emulator | `0x00000FE4` | `0x00001090` | `0x00000000` | `0x00000000` | 2026-11-05 |
+| Real hardware, six runs | `0x00000FE3` to `0x00000FE4` | `0x000010A7` to `0x000010AC` | none | none | 2026-12-16 |
+| This emulator | `0x00000FE4` | `0x00001090` | `0x000003D9` | `0x000003CA` | 2026-12-16 |
 
-On real hardware, the rearm method adds 49 to 50 Timer2 ticks to each period, (row 2 - row 1) / 4. It does not add the `184` of the serial-carrying app. Row 1 agrees with this emulator, and row 2 changes from run to run in a range of 6 Timer0 ticks. This emulator adds 43 ticks to each period, which is outside that range. At /2, each Timer2 tick is 2 CPU cycles. Thus the time from the expiry to the enable is approximately 12 to 14 CPU cycles longer on real hardware. This mode does not show which part of the FIQ entry, the FIQ vector handler of the kernel, or the handler of the mode gives those cycles.
+On real hardware, the rearm method adds 49 to 50 Timer2 ticks to each period, (row 2 - row 1) / 4. It does not add the `184` of the serial-carrying app. Row 1 agrees with this emulator, and row 2 changes from run to run in a range of 6 Timer0 ticks. This emulator adds 43 ticks to each period, which is outside that range. At /2, each Timer2 tick is 2 CPU cycles. Thus the time from the expiry to the enable is approximately 12 to 14 CPU cycles longer on real hardware. This mode does not show which part of the FIQ entry, the FIQ vector handler of the kernel, or the handler of the mode gives those cycles. Rows 3 and 4 divide that time: in this emulator, 1016 - `0x3D9` = 31 ticks from the expiry to the entry of the handler, and 1016 - `0x3CA` = 46 ticks to the disable.
+
+**Mode 15, the INTC after an RTC wake.** Row 1 is the RTC seconds before the store and after the wake. Row 2 is the hold register (high) and the status register (low) in the first reads after the wake. Row 3 is the same two registers at the first call of the IRQ callback after the store. Row 4 is bits 0 to 7 of the CPSR after the wake (bits 16 to 23), and the number of calls after the store (bits 0 to 15). No real-hardware run yet.
+
+| Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
+|---|---|---|---|---|---|
+| This emulator | `0x00002930` | `0x00000200` | `0x02000200` | `0x00100001` | 2026-12-16 |
+
+In this emulator, the CPU takes the RTC interrupt before the first read after the wake. Thus row 2 has no request in the hold half, and row 3 has the RTC.
 
 **Mode 5, the hold bit of a held button.** Each row is the hold register (high) and the status register (low). Row 1 is at the start, with DOWN down. Row 2 is after the mask of each source and an acknowledge of DOWN. Row 3 is approximately 10 ms later. Row 4 is after the release of DOWN.
 
@@ -438,6 +446,19 @@ What probes 23 to 37 show:
 - **An `LDM` with writeback that aborts writes the base.** Probe 34 gives r5 = the base + `0x14`, the full length of the list. The load before the abort writes r6, and the aborted load does not write r10. This probe does not have the base in the list.
 - **A Thumb abort gives the same LR offsets as the ARM state.** A data abort gives the address of the instruction + 8, and a prefetch abort gives the address + 4. The SPSR holds the T bit.
 - **A Thumb `BX` to the ARM state keeps bit 1 of the address**, the same as the ARM `BX` of probe D.
+
+Probes 38 to 3F, with no real-hardware run yet. Probes 38 to 3D write one bit of `F_WAIT2` each, thus a stop gives the bit that probes 28 and 29 cannot give. Probes 3E and 3F time a write to WRAM and a fetch from WRAM, with bit 5 clear and set. This emulator does not change the cost of a write or of a fetch for bit 5.
+
+| probe | this emulator |
+|---|---|
+| 38 (`F_WAIT2 = 0x02`) | `38010000 00000BB8 00000C81 00000BB9` |
+| 39 (`F_WAIT2 = 0x04`) | `39010000 00000BB8 00000C81 00000BB9` |
+| 3A (`F_WAIT2 = 0x08`) | `3A010000 00000BB8 00000C81 00000BB9` |
+| 3B (`F_WAIT2 = 0x10`) | `3B010000 00000BB8 00000C81 00000BB9` |
+| 3C (`F_WAIT2 = 0x40`) | `3C010000 00000BB8 00000C81 00000BB9` |
+| 3D (`F_WAIT2 = 0x80`) | `3D010000 00000BB8 00000C81 00000BB9` |
+| 3E (WRAM writes, `F_WAIT2` = 0 and `0x20`) | `3E010000 00000ABE 00000ABE 00000000` |
+| 3F (WRAM fetches, `F_WAIT2` = 0 and `0x20`) | `3F010000 00000647 00000647 00000000` |
 
 The same unit, with a build of three blocks, on 2026-10-16. In that build, `0x02004000` is a target in the third block: `MOV r1,PC`, and then `BX r3`.
 
