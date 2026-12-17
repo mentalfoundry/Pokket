@@ -124,15 +124,32 @@ static uint32_t bus_add_wait(const psemu_bus_t *bus) {
     return (bus->flash->wait2 & FLASH_WAIT2_ADD_WAIT) != 0u ? 1u : 0u;
 }
 
+/* 2 while bit 4 of F_WAIT2 is set, and 0 if not. That bit adds 2 cycles to each ARM fetch from FLASH1
+   and to each data read of FLASH1. See FLASH_WAIT2_FLASH1_WAIT in flash.h. */
+static uint32_t bus_flash1_wait(const psemu_bus_t *bus) {
+    return (bus->flash->wait2 & FLASH_WAIT2_FLASH1_WAIT) != 0u ? 2u : 0u;
+}
+
+static int bus_is_flash1(uint32_t addr) {
+    return addr >= PSEMU_FLASH1_BASE && addr < PSEMU_FLASH1_BASE + PSEMU_FLASH_SIZE;
+}
+
 uint32_t psemu_region_fetch_cycles(const psemu_bus_t *bus, uint32_t addr, int thumb) {
     if (addr < PSEMU_RAM_SIZE) {
-        /* WRAM: 1 cycle, for ARM and for Thumb, and 1 more with bit 5 of F_WAIT2. Real hardware
-           confirms that cycle for an ARM fetch (screen 29 of pk_timing_bench, probe 3F). No test
-           covers a Thumb fetch with that bit, and this code uses the same rule for it. */
-        return 1u + bus_add_wait(bus);
+        /* WRAM: 1 cycle, for ARM and for Thumb. Bit 5 of F_WAIT2 adds 1 cycle, and bits 1 and 6 add
+           1 cycle to an ARM fetch. Real hardware confirms each one for an ARM fetch (screen 29 of
+           pk_timing_bench, probes 3F, 43, and 45). No test covers a Thumb fetch with bit 5, and this
+           code uses the same rule for it. No test covers two of these bits together. This code adds
+           only 1 cycle when more than one of them is set. */
+        int wait = bus_add_wait(bus) != 0u || (!thumb && (bus->flash->wait2 & FLASH_WAIT2_WRAM_FETCH_WAIT) != 0u);
+        return wait ? 2u : 1u;
     }
-    if ((addr >= PSEMU_FLASH1_BASE && addr < PSEMU_FLASH1_BASE + PSEMU_FLASH_SIZE) ||
-        (addr >= PSEMU_FLASH2_BASE && addr < PSEMU_FLASH2_BASE + PSEMU_FLASH_SIZE)) {
+    if (bus_is_flash1(addr)) {
+        /* 2 cycles for ARM, and 1 cycle for Thumb. Bit 4 of F_WAIT2 adds 2 cycles to an ARM fetch
+           (probe 40). No test covers a Thumb fetch with that bit, and this code does not change it. */
+        return thumb ? 1u : 2u + bus_flash1_wait(bus);
+    }
+    if (addr >= PSEMU_FLASH2_BASE && addr < PSEMU_FLASH2_BASE + PSEMU_FLASH_SIZE) {
         return thumb ? 1u : 2u; /* FLASH: 2 cycles for ARM, 1 cycle for Thumb */
     }
     if (addr >= PSEMU_BIOS_BASE && addr < PSEMU_BIOS_BASE + PSEMU_BIOS_SIZE) {
@@ -364,11 +381,15 @@ static void bus_write8_raw(psemu_bus_t *bus, uint32_t addr, uint8_t value) {
    uses the fetch functions. Each data access in an instruction handler
    (arm_exec.c and thumb_exec.c) uses the data-access functions. */
 
-/* The cost of a data read: the cost of the region, and 1 more cycle for a read of WRAM or of
-   FLASH_CTRL while bit 5 of F_WAIT2 is set. Those two regions are the regions with a cost of 1. */
+/* The cost of a data read: the cost of the region, 1 more cycle for a read of WRAM or of FLASH_CTRL
+   while bit 5 of F_WAIT2 is set, and 2 more cycles for a read of FLASH1 while bit 4 is set (probe
+   42). WRAM and FLASH_CTRL are the regions with a cost of 1. */
 static uint32_t psemu_region_read_cycles(const psemu_bus_t *bus, uint32_t addr) {
     uint32_t cycles = psemu_region_data_cycles(addr);
-    return cycles == 1u ? cycles + bus_add_wait(bus) : cycles;
+    if (cycles == 1u) {
+        return cycles + bus_add_wait(bus);
+    }
+    return bus_is_flash1(addr) ? cycles + bus_flash1_wait(bus) : cycles;
 }
 
 /* The cost of a data write: the cost of the region, and 1 more cycle for a write to WRAM while bit 5

@@ -3522,6 +3522,47 @@ static void test_f_wait2_bit_5_slows_wram(void) {
     printf("test_f_wait2_bit_5_slows_wram OK\n");
 }
 
+/* The cycles of the second of two equal ARM words at r15, with F_WAIT2 = 0 for the first word and
+   `wait2` for the second, minus the cycles of the first word. */
+static uint32_t wait2_added_cycles(psemu_t *ps, uint32_t r15, uint32_t r0, uint32_t wait2) {
+    uint32_t fast, slow;
+    ps->cpu.r[0] = r0;
+    ps->cpu.r[15] = r15;
+    fast = arm7tdmi_step(&ps->cpu);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, wait2);
+    slow = arm7tdmi_step(&ps->cpu);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, 0u);
+    return slow - fast;
+}
+
+static void test_f_wait2_bit_4_slows_flash1(void) {
+    /* Bit 4 of F_WAIT2 adds 2 cycles to an ARM fetch from FLASH1 and to a data read of FLASH1. A fetch
+       from WRAM and a read of WRAM do not change (screen 29, probes 40 to 42). */
+    psemu_t *ps = make_cpu_with_one_block_app();
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2000, 0xE1A00000u); /* MOV r0, r0 */
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2004, 0xE1A00000u);
+    assert(wait2_added_cycles(ps, PSEMU_FLASH1_BASE, 0u, 0x10u) == 2u);
+    put32(ps, 0x40, 0xE5901000u); /* LDR r1, [r0] */
+    put32(ps, 0x44, 0xE5901000u);
+    assert(wait2_added_cycles(ps, 0x40u, PSEMU_FLASH1_BASE + 0x100u, 0x10u) == 2u);
+    assert(wait2_added_cycles(ps, 0x40u, 0x200u, 0x10u) == 0u);
+    psemu_destroy(ps);
+    printf("test_f_wait2_bit_4_slows_flash1 OK\n");
+}
+
+static void test_f_wait2_bits_1_and_6_slow_wram_fetches(void) {
+    /* Bits 1 and 6 of F_WAIT2 each add 1 cycle to an ARM fetch from WRAM. Bit 3 does not (screen 29,
+       probes 43 to 45). */
+    psemu_t *ps = make_arm_cpu();
+    put32(ps, 0x40, 0xE1A00000u); /* MOV r0, r0 */
+    put32(ps, 0x44, 0xE1A00000u);
+    assert(wait2_added_cycles(ps, 0x40u, 0u, 0x02u) == 1u);
+    assert(wait2_added_cycles(ps, 0x40u, 0u, 0x40u) == 1u);
+    assert(wait2_added_cycles(ps, 0x40u, 0u, 0x08u) == 0u);
+    psemu_destroy(ps);
+    printf("test_f_wait2_bits_1_and_6_slow_wram_fetches OK\n");
+}
+
 static void test_flash_ctrl_read_values(void) {
     /* After a write of 2 to FLASH_CTRL+0 and of 0 to F_WAIT1 and F_WAIT2, +4 reads 0, and F_WAIT1 and
        F_WAIT2 read 4 (screen 29, probes 23 and 24). */
@@ -3625,6 +3666,8 @@ int main(void) {
     test_aborted_ldm_writes_the_base();
     test_thumb_bx_to_arm_keeps_bit_1();
     test_f_wait2_bit_5_slows_wram();
+    test_f_wait2_bit_4_slows_flash1();
+    test_f_wait2_bits_1_and_6_slow_wram_fetches();
     test_flash_ctrl_read_values();
     printf("all cpu tests passed\n");
     return 0;

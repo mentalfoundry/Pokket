@@ -431,7 +431,7 @@ Probes 23 to 37, on the same unit, with the committed build, on 2026-12-16. The 
 | 26 (`F_WAIT2 = 0x20`) | `26010000 00000CB3 00000C80 00000CB2` | the same |
 | 27 (`F_WAIT2 = 0x01`) | `27010000 00000BB8 00000C81 00000BB9` | the same |
 | 28 (`F_WAIT2` = `02`, `04`, `08`) | `28FF0000 00000000 00000000 00000000`: the device stops | `28010000 00000BB9 00000BB9 00000BB9` |
-| 29 (`F_WAIT2` = `10`, `40`, `80`) | `29FF0000 00000000 00000000 00000000`: the device stops | `29010000 00000BB9 00000BB9 00000BB9` |
+| 29 (`F_WAIT2` = `10`, `40`, `80`) | `29FF0000 00000000 00000000 00000000`: the device stops | `29010000 0000157C 00000BB9 00000BB9` |
 | 2A (`F_WAIT1 = 0x10`) | `2A010000 00000BB8 00000C81 00000BB9` | the same |
 | 2B (`F_WAIT1 = 7`) | `2B010000 00000BB9 00000C80 00000BB8` | `2B010000 00000BB8 00000C81 00000BB9` |
 | 2C (`STMIB`, `STMDA`, `STMDB`, empty list) | `2C010000 00040040 FFC4FFC0 FFC0FFC0` | the same |
@@ -459,14 +459,14 @@ What probes 23 to 37 show:
 - **A Thumb abort gives the same LR offsets as the ARM state.** A data abort gives the address of the instruction + 8, and a prefetch abort gives the address + 4. The SPSR holds the T bit.
 - **A Thumb `BX` to the ARM state keeps bit 1 of the address**, the same as the ARM `BX` of probe D.
 
-Probes 38 to 3F, on the same unit, on 2026-12-17. Probes 38 to 3D write one bit of `F_WAIT2` each. Probes 3E and 3F time a write to WRAM and a fetch from WRAM, with bit 5 clear and set. This emulator does not model the stop of bits 1, 3, and 6, or the cost of bit 4.
+Probes 38 to 3F, on the same unit, on 2026-12-17. Probes 38 to 3D write one bit of `F_WAIT2` each. Probes 3E and 3F time a write to WRAM and a fetch from WRAM, with bit 5 clear and set. This emulator does not model the read values of flash with bits 1, 3, and 6. In the build of probes 40 to 48, `wait_read_loop` is 0x28 bytes higher, thus row 2 of probe 3B is 0x28 higher.
 
 | probe | real hardware | this emulator |
 |---|---|---|
 | 38 (`F_WAIT2 = 0x02`) | `38FF0000 00000000 00000000 00000000`: the device stops | `38010000 00000BB8 00000C81 00000BB9` |
 | 39 (`F_WAIT2 = 0x04`) | `39010000 00000BB8 00000C81 00000BB9` | the same |
 | 3A (`F_WAIT2 = 0x08`) | `3AFF0000 00000000 00000000 00000000`: the device stops | `3A010000 00000BB8 00000C81 00000BB9` |
-| 3B (`F_WAIT2 = 0x10`) | `3B060000 020041A8 20000010 0000D145`: the watchdog | `3B010000 00000BB8 00000C81 00000BB9` |
+| 3B (`F_WAIT2 = 0x10`) | `3B060000 020041A8 20000010 0000D145`: the watchdog | `3B060000 020041D0 20000010 0000D145`, with the build of probes 40 to 48 |
 | 3C (`F_WAIT2 = 0x40`) | `3CFF0000 00000000 00000000 00000000`: the device stops | `3C010000 00000BB8 00000C81 00000BB9` |
 | 3D (`F_WAIT2 = 0x80`) | `3D010000 00000BB9 00000C80 00000BB8` | `3D010000 00000BB8 00000C81 00000BB9` |
 | 3E (WRAM writes, `F_WAIT2` = 0 and `0x20`) | `3E010000 00000ABE 00000BB8 00000000` | the same |
@@ -478,16 +478,16 @@ What probes 38 to 3F show:
 - **Bit 4 makes the three loops longer than the watchdog.** In probe 3B, the IRQ return address `0x020041A8` is the `LDR` of `wait_read_loop`, and r1 holds the Timer0 count after the FLASH1 loop. Thus the watchdog occurs in the `F_BANK_VAL` loop, after `0xFFFF - 0xD145` = 11962 ticks for the first two loops, against approximately 6200 ticks with no bit. Those rows are relative to a probe target of 0. Probes 40 to 42 measure the rule: 2 more cycles for each ARM fetch from FLASH1 and for each data read of FLASH1.
 - **Bit 5 adds 1 cycle to each write to WRAM and to each fetch from WRAM.** Probe 3E gives `0xFA` more ticks for 500 writes, and probe 3F gives the double of the ticks for 400 loops of 8 fetches. With probe 26, bit 5 adds 1 cycle to each access to WRAM, and to each read of `F_BANK_VAL`.
 
-Probes 40 to 48, on the same unit, on 2026-12-17. Probes 40 to 42 measure bit 4 with short loops, and they separate a fetch from FLASH1, a data read of FLASH1, and an access to WRAM. Probes 43 to 48 write bits 1, 3, and 6 from code in WRAM. This emulator does not model bits 1, 3, 4, and 6.
+Probes 40 to 48, on the same unit, on 2026-12-17. Probes 40 to 42 measure bit 4 with short loops, and they separate a fetch from FLASH1, a data read of FLASH1, and an access to WRAM. Probes 43 to 48 write bits 1, 3, and 6 from code in WRAM. This emulator models the cost of bits 1, 4, and 6, and not the read values of flash with bits 1, 3, and 6.
 
 | probe | real hardware | this emulator |
 |---|---|---|
-| 40 (`F_WAIT2 = 0x10`: WRAM reads from FLASH1 code, FLASH1 fetches, WRAM fetches) | `40010000 0000044C 0000063F 0000019C` | `40010000 00000259 00000320 00000197` |
+| 40 (`F_WAIT2 = 0x10`: WRAM reads from FLASH1 code, FLASH1 fetches, WRAM fetches) | `40010000 0000044C 0000063F 0000019C` | the same |
 | 41 (the same, `F_WAIT2 = 0`) | `41010000 00000259 00000320 00000197` | the same |
-| 42 (FLASH1 reads from WRAM code, `F_WAIT2` = 0 and `0x10`, and WRAM reads with `0x10`) | `42010000 00000191 000001F5 0000015F` | `42010000 00000191 00000191 0000015F` |
-| 43 (WRAM code, `F_WAIT2 = 0x02`, then 0) | `43010000 00000324 00000193 00000000` | `43010000 00000194 00000193 00000000` |
+| 42 (FLASH1 reads from WRAM code, `F_WAIT2` = 0 and `0x10`, and WRAM reads with `0x10`) | `42010000 00000191 000001F5 0000015F` | the same |
+| 43 (WRAM code, `F_WAIT2 = 0x02`, then 0) | `43010000 00000324 00000193 00000000` | the same |
 | 44 (WRAM code, `F_WAIT2 = 0x08`, then 0) | `44010000 00000194 00000193 00000000` | the same |
-| 45 (WRAM code, `F_WAIT2 = 0x40`, then 0) | `45010000 00000324 00000194 00000000` | `45010000 00000194 00000193 00000000` |
+| 45 (WRAM code, `F_WAIT2 = 0x40`, then 0) | `45010000 00000324 00000194 00000000` | `45010000 00000324 00000193 00000000` |
 | 46 (a read of FLASH1 from WRAM code, `F_WAIT2 = 0x02`, then 0) | `46010000 FFFFFFFF 84332211 00000000` | `46010000 84332211 84332211 00000000` |
 | 47 (the same, `F_WAIT2 = 0x08`), three runs | `47010000 84932291 84332211 00000000` | `47010000 84332211 84332211 00000000` |
 | 48 (the same, `F_WAIT2 = 0x40`) | `48010000 0000FFFF 84332211 00000000` | `48010000 84332211 84332211 00000000` |

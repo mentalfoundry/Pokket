@@ -118,6 +118,17 @@ typedef struct flash {
    programs a frame of card data. See bus_add_wait in memory.c. */
 #define FLASH_WAIT2_ADD_WAIT 0x20u
 
+/* Bit 4 of F_WAIT2 adds 2 cycles to each ARM fetch from FLASH1 and to each data read of FLASH1. An
+   access to WRAM does not change (screen 29 of pk_timing_bench, probes 40 to 42). The kernel writes
+   0x10 for the fast clock modes. See bus_flash1_wait in memory.c. */
+#define FLASH_WAIT2_FLASH1_WAIT 0x10u
+
+/* Bits 1 and 6 of F_WAIT2 each add 1 cycle to each ARM fetch from WRAM (probes 43 and 45). With
+   either bit set, a read of flash does not give the data (probes 46 and 48), and this emulator does
+   not model that read. The ID editor writes 0x41 from code in WRAM. See psemu_region_fetch_cycles in
+   memory.c. */
+#define FLASH_WAIT2_WRAM_FETCH_WAIT 0x42u
+
 /* Combines F_SN_LO and F_SN_HI the same way that SWI 0Ah
    (FlashReadSerial) does. */
 uint32_t flash_get_serial(const flash_t *flash);
