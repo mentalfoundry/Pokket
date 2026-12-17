@@ -343,6 +343,9 @@
 .equ KERNEL_PABT_SLOT,       0x2C
 .equ KERNEL_DABT_SLOT,       0x30
 .equ KERNEL_IRQ_SLOT,        0x38
+@ The FIQ slot. Mode 17 of screen 13 writes its own handler to it. The kernel FIQ handler is
+@ 0x040014D4 (J110).
+.equ KERNEL_FIQ_SLOT,        0x3C
 @ The selected probe (0 to PROBE_COUNT - 1).
 .equ WRAM_PROBE_SEL,         0x610
 @ 4 words: the four rows of screen 29.
@@ -357,7 +360,7 @@
 .equ WRAM_PROBE_T1,          0x640
 @ 8 words: the WRAM copy of the probe target. See probe_pad in cpu.s.
 .equ WRAM_PROBE_PAD,         0x650
-.equ PROBE_COUNT,            73
+.equ PROBE_COUNT,            83
 @ The flash control registers: +0 (the command and status), +4, +8 (F_BANK_FLG), +0xC (F_WAIT1),
 @ +0x10 (F_WAIT2), and +0x100 (F_BANK_VAL, 16 words). See probes 23 to 2B in cpu.s.
 .equ FLASH_CTRL_BASE,        0x06000000
@@ -390,7 +393,7 @@
 @ The selected mode of screen 13 (0 to STOP_MODE_COUNT - 1). Up selects the next mode, and Down
 @ runs it. See stop_buttons in cpu.s.
 .equ WRAM_STOP_MODE,         0x694
-.equ STOP_MODE_COUNT,        16
+.equ STOP_MODE_COUNT,        18
 @ 4 words: the four rows of mode 1, the masked mode. See stop_test_masked in cpu.s.
 .equ WRAM_STOP_MASKED,       0x698
 @ 4 words each: the four rows of modes 2, 3, and 4. See stop_test_instr and stop_test_capture.
@@ -422,6 +425,9 @@
 @ The iterations of the wait of mode 15 after the wake. Each iteration is a SUBS and a BNE in
 @ FLASH, 8 cycles in this emulator, thus the wait is approximately 8 ms at CLK_MODE 7.
 .equ RTC_WAKE_WAIT,          0x1000
+@ 2 words: the Timer2 count at the entry of the FIQ handler of mode 17, and before its disable.
+@ The stack does not go below 0x764 (see WRAM_STOP_M7).
+.equ WRAM_FIQ_COUNTS,        0x750
 @ 4 words each: the four rows of modes 7 to 10 and 12 of screen 13. See stop_test_instr,
 @ stop_test_unmask, stop_test_release, stop_test_window, and stop_test_rtc in cpu.s. These words
 @ are below the app stack, which starts at 0x800 and grows down. In tools/bench_probe.c runs of
