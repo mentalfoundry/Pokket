@@ -14,7 +14,7 @@ See [README.md](README.md) for the meaning of each screen, for the build method,
 
 **Run-to-run jitter** on the same unit is ±1 in the last hex digit. Treat a difference of 1 as agreement. Treat a larger difference as a real difference.
 
-Probes 28, 29, 38, 3A, and 3C of screen 29 stop the device on real hardware (see "Screen 29"). No other run recorded here had a crash, a stop, or any other anomaly.
+Probes 28, 29, 38, 3A, and 3C of screen 29 stop the device on real hardware, because the bit that each one writes changes a read of flash (see "Screen 29"). No other run recorded here had a crash, a stop, or any other anomaly.
 
 ## Screens 1 to 4: memory-access cost
 
@@ -474,23 +474,30 @@ Probes 38 to 3F, on the same unit, on 2026-12-17. Probes 38 to 3D write one bit 
 
 What probes 38 to 3F show:
 
-- **Bits 1, 3, and 6 of `F_WAIT2` each stop the device.** Bits 0, 2, and 7 have no effect on the three loops. The code of each probe and of the trap handler is in FLASH1. These results do not show if the CPU stops, or if only the reads from flash stop.
-- **Bit 4 makes the three loops longer than the watchdog.** In probe 3B, the IRQ return address `0x020041A8` is the `LDR` of `wait_read_loop`, and r1 holds the Timer0 count after the FLASH1 loop. Thus the watchdog occurs in the `F_BANK_VAL` loop, after `0xFFFF - 0xD145` = 11962 ticks for the first two loops, against approximately 6200 ticks with no bit. Those rows are relative to a probe target of 0. A rule of 2 more cycles for each ARM fetch from FLASH1 gives approximately 5700 more ticks for the two loops, which agrees with the result. No probe measures that rule directly.
+- **Bits 1, 3, and 6 of `F_WAIT2` each stop the device.** Bits 0, 2, and 7 have no effect on the three loops. The code of each probe and of the trap handler is in FLASH1. Probes 43 to 48 show that the CPU does not stop, and that the read of flash changes.
+- **Bit 4 makes the three loops longer than the watchdog.** In probe 3B, the IRQ return address `0x020041A8` is the `LDR` of `wait_read_loop`, and r1 holds the Timer0 count after the FLASH1 loop. Thus the watchdog occurs in the `F_BANK_VAL` loop, after `0xFFFF - 0xD145` = 11962 ticks for the first two loops, against approximately 6200 ticks with no bit. Those rows are relative to a probe target of 0. Probes 40 to 42 measure the rule: 2 more cycles for each ARM fetch from FLASH1 and for each data read of FLASH1.
 - **Bit 5 adds 1 cycle to each write to WRAM and to each fetch from WRAM.** Probe 3E gives `0xFA` more ticks for 500 writes, and probe 3F gives the double of the ticks for 400 loops of 8 fetches. With probe 26, bit 5 adds 1 cycle to each access to WRAM, and to each read of `F_BANK_VAL`.
 
-Probes 40 to 48, with no real-hardware run yet. Probes 40 to 42 measure bit 4 with short loops, and they separate a fetch from FLASH1, a data read of FLASH1, and an access to WRAM. Probes 43 to 48 write bits 1, 3, and 6 from code in WRAM. This emulator does not model bits 1, 3, 4, and 6.
+Probes 40 to 48, on the same unit, on 2026-12-17. Probes 40 to 42 measure bit 4 with short loops, and they separate a fetch from FLASH1, a data read of FLASH1, and an access to WRAM. Probes 43 to 48 write bits 1, 3, and 6 from code in WRAM. This emulator does not model bits 1, 3, 4, and 6.
 
-| probe | this emulator |
-|---|---|
-| 40 (`F_WAIT2 = 0x10`: WRAM reads from FLASH1 code, FLASH1 fetches, WRAM fetches) | `40010000 00000259 00000320 00000197` |
-| 41 (the same, `F_WAIT2 = 0`) | `41010000 00000259 00000320 00000197` |
-| 42 (FLASH1 reads from WRAM code, `F_WAIT2` = 0 and `0x10`, and WRAM reads with `0x10`) | `42010000 00000191 00000191 0000015F` |
-| 43 (WRAM code, `F_WAIT2 = 0x02`, then 0) | `43010000 00000194 00000193 00000000` |
-| 44 (WRAM code, `F_WAIT2 = 0x08`, then 0) | `44010000 00000194 00000193 00000000` |
-| 45 (WRAM code, `F_WAIT2 = 0x40`, then 0) | `45010000 00000194 00000193 00000000` |
-| 46 (a read of FLASH1 from WRAM code, `F_WAIT2 = 0x02`, then 0) | `46010000 84332211 84332211 00000000` |
-| 47 (the same, `F_WAIT2 = 0x08`) | `47010000 84332211 84332211 00000000` |
-| 48 (the same, `F_WAIT2 = 0x40`) | `48010000 84332211 84332211 00000000` |
+| probe | real hardware | this emulator |
+|---|---|---|
+| 40 (`F_WAIT2 = 0x10`: WRAM reads from FLASH1 code, FLASH1 fetches, WRAM fetches) | `40010000 0000044C 0000063F 0000019C` | `40010000 00000259 00000320 00000197` |
+| 41 (the same, `F_WAIT2 = 0`) | `41010000 00000259 00000320 00000197` | the same |
+| 42 (FLASH1 reads from WRAM code, `F_WAIT2` = 0 and `0x10`, and WRAM reads with `0x10`) | `42010000 00000191 000001F5 0000015F` | `42010000 00000191 00000191 0000015F` |
+| 43 (WRAM code, `F_WAIT2 = 0x02`, then 0) | `43010000 00000324 00000193 00000000` | `43010000 00000194 00000193 00000000` |
+| 44 (WRAM code, `F_WAIT2 = 0x08`, then 0) | `44010000 00000194 00000193 00000000` | the same |
+| 45 (WRAM code, `F_WAIT2 = 0x40`, then 0) | `45010000 00000324 00000194 00000000` | `45010000 00000194 00000193 00000000` |
+| 46 (a read of FLASH1 from WRAM code, `F_WAIT2 = 0x02`, then 0) | `46010000 FFFFFFFF 84332211 00000000` | `46010000 84332211 84332211 00000000` |
+| 47 (the same, `F_WAIT2 = 0x08`), three runs | `47010000 84932291 84332211 00000000` | `47010000 84332211 84332211 00000000` |
+| 48 (the same, `F_WAIT2 = 0x40`) | `48010000 0000FFFF 84332211 00000000` | `48010000 84332211 84332211 00000000` |
+
+What probes 40 to 48 show:
+
+- **Bit 4 adds 2 cycles to each ARM fetch from FLASH1 and to each data read of FLASH1.** Probe 41 agrees with this emulator, thus it is the baseline. In probe 40, the WRAM read loop, with 5 fetches from FLASH1 in each iteration, takes 22 cycles in place of 12 (`0x44C` ticks for 100 iterations), and the loop of four `MOV`s, with 8 fetches, takes 32 cycles in place of 16 (`0x63F`). The loop in WRAM does not change, apart from the FLASH1 code of the call in the timed part. In probe 42, 100 data reads of FLASH1 from WRAM code take 100 ticks more, 2 cycles for each read. A read of WRAM does not change.
+- **Bits 1, 3, and 6 do not stop the CPU.** Each of probes 43 to 45 returns. Thus the stop of probes 38, 3A, and 3C comes from the code in flash.
+- **Bits 1 and 6 add 1 cycle to each ARM fetch from WRAM.** Probes 43 and 45 give `0x324` ticks in place of `0x193` for 100 loops of 8 fetches. Bit 3 does not change the time (probe 44). These probes do not access WRAM data.
+- **With bit 1, 3, or 6 set, a read of flash does not give the data.** Bit 1 gives `FFFFFFFF`, bit 3 gives `84932291` in each of three runs, and bit 6 gives `0000FFFF`, in place of `84332211`. The read after the write of 0 gives the data. Each probe reads one word, thus these results do not give a rule for each address. `FFFFFFFF` is an ARM instruction with the condition NV, which the CPU does not execute. Thus with bit 1, code in flash, and the trap handler in flash, do not continue.
 
 The same unit, with a build of three blocks, on 2026-10-16. In that build, `0x02004000` is a target in the third block: `MOV r1,PC`, and then `BX r3`.
 
@@ -533,8 +540,7 @@ What these values show:
 
 - **The paused RTC rate of this emulator is 0.1% under hardware.** Screen 14 gives `0x0F44` here, against `0x0F3F` on hardware. Integer rounding in `RTC_TICK_CYCLES_PAUSED` causes that difference.
 - **The interrupt cost of this emulator is 2.2% under hardware.** See screen 7 above.
-- **Bits 1, 3, and 6 of `F_WAIT2` stop the device on real hardware, and they have no effect here** (probes 38, 3A, and 3C).
-- **Bit 4 of `F_WAIT2` makes the code much slower on real hardware, and it has no effect here** (probe 3B).
+- **Bits 1, 3, and 6 of `F_WAIT2` change a read of flash on real hardware, and they have no effect on a read here** (probes 46 to 48).
 - **An RTC wake sets the RTC request here, and the IRQ callback runs immediately after the wake.** On real hardware, the wake leaves no request, and no IRQ occurs (modes 13 and 15 of screen 13).
 - **The time from a Timer2 expiry to an enable in the FIQ handler is approximately 12 to 14 CPU cycles shorter here.** Most of it is before the entry of the handler. See mode 14 of screen 13.
 - The remaining differences are 1 tick or less, which is inside the run-to-run jitter of the hardware itself.
