@@ -242,17 +242,23 @@ The Timer2 ticks from the expiry, 1016 - each row:
 
 With no kernel code, real hardware gets to the entry of the handler 4 to 6 Timer2 ticks after this emulator, approximately 8 to 12 CPU cycles. Through the kernel (mode 14), the difference is 3 to 5 ticks. The time from the entry to the disable is the same on real hardware and in this emulator. Thus the FIQ vector handler of the kernel does not give the difference. It is in the time from the expiry of Timer2 to the first instruction of the handler: the time for the CPU to see the FIQ, the FIQ entry, and the `LDR PC` of the vector at `0x1C`. This mode does not divide those parts.
 
-**Mode 18, the FIQ vector with no load.** The handler is the copy in WRAM. Rows 1 and 2 are with a `B` at the FIQ vector, and rows 3 and 4 with its usual `LDR PC`. No real-hardware run yet.
+**Mode 18, the FIQ vector with no load.** The handler is the copy in WRAM. Rows 1 and 2 are with a `B` at the FIQ vector, and rows 3 and 4 with its usual `LDR PC`.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
+| Real hardware, three runs | `0x000003F1` or `0x000003EE` | `0x000003EA` or `0x000003E7` | `0x000003ED` or `0x000003EF` | `0x000003E6` or `0x000003E8` | 2026-12-24 |
 | This emulator | `0x000003F4` | `0x000003ED` | `0x000003F3` | `0x000003EC` | 2026-12-23 |
 
-**Mode 19, the same with an IRQ.** Timer1, its IRQ, and a handler in the IRQ slot. Rows 1 and 2 are the handler in FLASH1, and rows 3 and 4 the copy in WRAM. No real-hardware run yet.
+Each run on real hardware gives one of the two sets of rows. In Timer2 ticks from the expiry, the `B` gives 7 or 10 to the entry, against 4 in this emulator, and the `LDR PC` gives 11 or 9, against 5. Thus real hardware is 3 to 6 ticks later also with no load at the vector, and the load of the vector does not give the difference of mode 17. The time from the entry to the disable is 7 ticks on real hardware and in this emulator.
+
+**Mode 19, the same with an IRQ.** Timer1, its IRQ, and a handler in the IRQ slot. Rows 1 and 2 are the handler in FLASH1, and rows 3 and 4 the copy in WRAM.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
+| Real hardware, three runs | `0x000003E7` or `0x000003E8` | `0x000003DE` | `0x000003ED` or `0x000003EA` | `0x000003E6` or `0x000003E3` | 2026-12-24 |
 | This emulator | `0x000003ED` | `0x000003E4` | `0x000003F0` | `0x000003E9` | 2026-12-23 |
+
+In Timer1 ticks from the expiry, real hardware gets to the entry after 16 or 17 ticks with the handler in FLASH1, against 11 in this emulator, and after 11 or 14 in WRAM, against 8. That is 3 to 6 ticks later, the same difference as the FIQ of modes 17 and 18. The time from the entry to the disable is the same on real hardware and in this emulator. With modes 17 and 18: the difference is in each interrupt entry, IRQ and FIQ, before the first instruction of the vector.
 
 **Mode 5, the hold bit of a held button.** Each row is the hold register (high) and the status register (low). Row 1 is at the start, with DOWN down. Row 2 is after the mask of each source and an acknowledge of DOWN. Row 3 is approximately 10 ms later. Row 4 is after the release of DOWN.
 
@@ -556,17 +562,24 @@ What probes 49 to 52 show:
 - **With bit 3, a read of flash changes only bits 7 and 5 of the low byte of each halfword, and the values depend on the address.** At the pattern words and at the data of probe 3, bit 7 is 1 and bit 5 is 0. At + 0 to + 8 of FLASH1, bit 7 is 0. The data of + 0 to + 8 of FLASH1 and FLASH2 has bit 5 clear in each low byte, thus these probes do not show bit 5 there. These results do not give a rule for each address.
 - **A probe with bit 3 sometimes stops with an undefined instruction.** Probes 4C and 50 give the trap `02` in approximately half of the runs, with the same rows `05FFDA40` (or `D5FFDA40`), `60000010`, and `FDFFDC20`, and probe 4B gave no trap. The trap does not depend on the address that the probe reads. Rows 2 and 4 are relative to a probe target that no probe of this run wrote, thus they do not give the address of the trap.
 
-Probes 53 to 5A, with no real-hardware run yet. This emulator does not model the read values of flash with bits 3 and 6, thus its scans see the data of the app, and the numbers of results are large.
+Probes 53 to 5A, and probe 44 again, on the same unit, on 2026-12-24. This emulator does not model the read values of flash with bits 3 and 6, thus its scans see the data of the app, and the numbers of results are large. Row 4 of probes 55 and 56 on real hardware is a result of the scan before it, because each of those scans gives only one result.
 
-| probe | this emulator |
-|---|---|
-| 53 (a scan of block 0 with bit 6) | `53010000 00000FFF 00004353 00020311` |
-| 54 (a scan of block 1 with bit 6) | `54010000 00001000 00004070 0002E92D` |
-| 55 (a scan of block 0 with bit 3) | `55010000 00000B24 00000000 00040080` |
-| 56 (a scan of block 1 with bit 3) | `56010000 00000CC0 00000020 00040000` |
-| 58 (the reads of probe 50, no wait) | `58010000 03114353 6A826F82 73824081` |
-| 59 (the same, a wait of `0x400` loops) | `59010000 03114353 6A826F82 73824081` |
-| 5A (the same, a wait of `0x40000` loops) | `5A010000 03114353 6A826F82 73824081` |
+| probe | real hardware | this emulator |
+|---|---|---|
+| 53 (a scan of block 0 with bit 6) | `53010000 00000460 00003A21 0002EEE4` | `53010000 00000FFF 00004353 00020311` |
+| 54 (a scan of block 1 with bit 6) | `54010000 00000460 00003A21 0002EEE4` | `54010000 00001000 00004070 0002E92D` |
+| 55 (a scan of block 0 with bit 3) | `55010000 00000001 00000080 0002EEE4` | `55010000 00000B24 00000000 00040080` |
+| 56 (a scan of block 1 with bit 3) | `56010000 00000001 00000080 0002EEE4` | `56010000 00000CC0 00000020 00040000` |
+| 58 (the reads of probe 50, no wait), six runs | `58010000 039143D3 6A826F82 73824081`, no trap | `58010000 03114353 6A826F82 73824081` |
+| 59 (the same, a wait of `0x400` loops) | `59010000 039143D3 6A826F82 73824081`, no trap | `59010000 03114353 6A826F82 73824081` |
+| 5A (the same, a wait of `0x40000` loops) | `5A010000 039143D3 6A826F82 73824081`, no trap | `5A010000 03114353 6A826F82 73824081` |
+| 44 again, five runs | `44010000 00000194 00000193 00000000`, no trap | the same |
+
+What probes 53 to 5A show:
+
+- **With bit 6, each block reads the same 8KB region, at the offset in the block.** Scans 53 and 54 give the same number of halfwords that are not `FFFF` (`0x460`, 1120 of 4096), and the same first results: the ID at + 0 and + 2. The data of the block does not change the result. Thus the ID and the calibration are the first words of a separate area of the flash, and that area holds more data. These probes keep only the first 31 results, thus they do not map the area.
+- **With bit 3 and each interrupt source masked, a read of flash gives bit 7 = 1 and bit 5 = 0 in the low byte of each halfword, at each offset.** Scans 55 and 56 give one result each: the value `0x0080` from offset 0 to the end of the block. Probe 58 gives the same rule at + 0 to + 8 of the app (`11` to `91`, `53` to `D3`), where probe 50, with the watchdog of Timer1 unmasked, gave bit 7 = 0.
+- **With each interrupt source masked, a read with bit 3 gives no trap.** Probes 58 to 5A give no trap in six runs each, with a wait of 0, `0x400`, or `0x40000` loops in WRAM after the read. Probe 44, which sets bit 3 and reads no flash, gives no trap in five runs. Probes 4C and 50 read flash with bit 3 and the watchdog unmasked, and they give the trap in approximately half of the runs. These results do not give the mechanism of the trap, or of the different value of probe 50.
 
 What probes 40 to 48 show:
 
