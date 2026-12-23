@@ -513,7 +513,7 @@ Probes 38 to 3F, on the same unit, on 2026-12-17. Probes 38 to 3D write one bit 
 |---|---|---|
 | 38 (`F_WAIT2 = 0x02`) | `38FF0000 00000000 00000000 00000000`: the device stops | the same |
 | 39 (`F_WAIT2 = 0x04`) | `39010000 00000BB8 00000C81 00000BB9` | the same |
-| 3A (`F_WAIT2 = 0x08`) | `3AFF0000 00000000 00000000 00000000`: the device stops | `3A010000 00000BB8 00000C81 00000BB9` |
+| 3A (`F_WAIT2 = 0x08`) | `3AFF0000 00000000 00000000 00000000`: the device stops | the same |
 | 3B (`F_WAIT2 = 0x10`) | `3B060000 020041A8 20000010 0000D145`: the watchdog | `3B060000 02004218 20000010 0000D145`, with the build of probes 53 to 5A |
 | 3C (`F_WAIT2 = 0x40`) | `3CFF0000 00000000 00000000 00000000`: the device stops | `3C010000 00000BB8 00000C81 00000BB9` |
 | 3D (`F_WAIT2 = 0x80`) | `3D010000 00000BB9 00000C80 00000BB8` | `3D010000 00000BB8 00000C81 00000BB9` |
@@ -537,7 +537,7 @@ Probes 40 to 48, on the same unit, on 2026-12-17. Probes 40 to 42 measure bit 4 
 | 44 (WRAM code, `F_WAIT2 = 0x08`, then 0) | `44010000 00000194 00000193 00000000` | the same |
 | 45 (WRAM code, `F_WAIT2 = 0x40`, then 0) | `45010000 00000324 00000194 00000000` | `45010000 00000324 00000193 00000000` |
 | 46 (a read of FLASH1 from WRAM code, `F_WAIT2 = 0x02`, then 0) | `46010000 FFFFFFFF 84332211 00000000` | the same |
-| 47 (the same, `F_WAIT2 = 0x08`), three runs | `47010000 84932291 84332211 00000000` | `47010000 84332211 84332211 00000000` |
+| 47 (the same, `F_WAIT2 = 0x08`), three runs | `47010000 84932291 84332211 00000000` | `47010000 84932291 84332211 00000000` |
 | 48 (the same, `F_WAIT2 = 0x40`) | `48010000 0000FFFF 84332211 00000000` | `48010000 84332211 84332211 00000000` |
 
 Probes 49 to 52, on the same unit, on 2026-12-23. This emulator does not model the read values of flash with bits 3 and 6, thus it gives the data.
@@ -546,12 +546,12 @@ Probes 49 to 52, on the same unit, on 2026-12-23. This emulator does not model t
 |---|---|---|
 | 49 (bit 1: `00000000`, `FFFFFFFF`, `55AA55AA`) | `49010000 FFFFFFFF FFFFFFFF FFFFFFFF` | the same |
 | 4A (bit 1: `AA55AA55`, `01234567`, `89ABCDEF`) | `4A010000 FFFFFFFF FFFFFFFF FFFFFFFF` | the same |
-| 4B (bit 3, the words of 49) | `4B010000 00800080 FFDFFFDF 558A558A` | `4B010000 00000000 FFFFFFFF 55AA55AA` |
-| 4C (bit 3, the words of 4A) | `4C010000 AAD5AAD5 018345C7 898BCDCF`, or a trap `02` in approximately half of the runs | `4C010000 AA55AA55 01234567 89ABCDEF` |
+| 4B (bit 3, the words of 49) | `4B010000 00800080 FFDFFFDF 558A558A` | the same |
+| 4C (bit 3, the words of 4A) | `4C010000 AAD5AAD5 018345C7 898BCDCF`, or a trap `02` in approximately half of the runs | `4C010000 AAD5AAD5 018345C7 898BCDCF` |
 | 4D (bit 6, the words of 49) | `4D010000 FFFFFFFF FFFFFFFF FFFFFFFF` | `4D010000 00000000 FFFFFFFF 55AA55AA` |
 | 4E (bit 6, the words of 4A) | `4E010000 FFFFFFFF FFFFFFFF FFFFFFFF` | `4E010000 AA55AA55 01234567 89ABCDEF` |
 | 4F (bit 6, FLASH1 + 0 to + 8) | `4F010000 EEE43A21 FFFFFFFF FFFF0013` | `4F010000 03114353 6A826F82 73824081` |
-| 50 (bit 3, FLASH1 + 0 to + 8) | `50010000 03114353 6A026F02 73024001`, or a trap `02` | `50010000 03114353 6A826F82 73824081` |
+| 50 (bit 3, FLASH1 + 0 to + 8) | `50010000 03114353 6A026F02 73024001`, or a trap `02` | `50010000 039143D3 6A826F82 73824081`, the rule of probe 58 |
 | 51 (bit 6, FLASH2 + 0 to + 8) | `51010000 EEE43A21 FFFFFFFF FFFF0013` | `51010000 0000434D 00000000 00000000` |
 | 52 (bit 3, FLASH2 + 0 to + 8) | `52010000 0000434D 00000000 00000000` | the same |
 
@@ -562,17 +562,17 @@ What probes 49 to 52 show:
 - **With bit 3, a read of flash changes only bits 7 and 5 of the low byte of each halfword, and the values depend on the address.** At the pattern words and at the data of probe 3, bit 7 is 1 and bit 5 is 0. At + 0 to + 8 of FLASH1, bit 7 is 0. The data of + 0 to + 8 of FLASH1 and FLASH2 has bit 5 clear in each low byte, thus these probes do not show bit 5 there. These results do not give a rule for each address.
 - **A probe with bit 3 sometimes stops with an undefined instruction.** Probes 4C and 50 give the trap `02` in approximately half of the runs, with the same rows `05FFDA40` (or `D5FFDA40`), `60000010`, and `FDFFDC20`, and probe 4B gave no trap. The trap does not depend on the address that the probe reads. Rows 2 and 4 are relative to a probe target that no probe of this run wrote, thus they do not give the address of the trap.
 
-Probes 53 to 5A, and probe 44 again, on the same unit, on 2026-12-24. This emulator does not model the read values of flash with bits 3 and 6, thus its scans see the data of the app, and the numbers of results are large. Row 4 of probes 55 and 56 on real hardware is a result of the scan before it, because each of those scans gives only one result.
+Probes 53 to 5A, and probe 44 again, on the same unit, on 2026-12-24. This emulator does not model the read values of flash with bit 6, thus its scans 53 and 54 see the data of the app, and the numbers of results are large. It gives the rule of bit 3 for FLASH1 (`FLASH_WAIT2_FLASH1_FORCES_BITS` in `core/src/flash.h`). Row 4 of probes 55 and 56 on real hardware is a result of the scan before it, because each of those scans gives only one result.
 
 | probe | real hardware | this emulator |
 |---|---|---|
 | 53 (a scan of block 0 with bit 6) | `53010000 00000460 00003A21 0002EEE4` | `53010000 00000FFF 00004353 00020311` |
 | 54 (a scan of block 1 with bit 6) | `54010000 00000460 00003A21 0002EEE4` | `54010000 00001000 00004070 0002E92D` |
-| 55 (a scan of block 0 with bit 3) | `55010000 00000001 00000080 0002EEE4` | `55010000 00000B24 00000000 00040080` |
-| 56 (a scan of block 1 with bit 3) | `56010000 00000001 00000080 0002EEE4` | `56010000 00000CC0 00000020 00040000` |
-| 58 (the reads of probe 50, no wait), six runs | `58010000 039143D3 6A826F82 73824081`, no trap | `58010000 03114353 6A826F82 73824081` |
-| 59 (the same, a wait of `0x400` loops) | `59010000 039143D3 6A826F82 73824081`, no trap | `59010000 03114353 6A826F82 73824081` |
-| 5A (the same, a wait of `0x40000` loops) | `5A010000 039143D3 6A826F82 73824081`, no trap | `5A010000 03114353 6A826F82 73824081` |
+| 55 (a scan of block 0 with bit 3) | `55010000 00000001 00000080 0002EEE4` | `55010000 00000001 00000080 00000000` |
+| 56 (a scan of block 1 with bit 3) | `56010000 00000001 00000080 0002EEE4` | `56010000 00000001 00000080 00000000` |
+| 58 (the reads of probe 50, no wait), six runs | `58010000 039143D3 6A826F82 73824081`, no trap | `58010000 039143D3 6A826F82 73824081` |
+| 59 (the same, a wait of `0x400` loops) | `59010000 039143D3 6A826F82 73824081`, no trap | `59010000 039143D3 6A826F82 73824081` |
+| 5A (the same, a wait of `0x40000` loops) | `5A010000 039143D3 6A826F82 73824081`, no trap | `5A010000 039143D3 6A826F82 73824081` |
 | 44 again, five runs | `44010000 00000194 00000193 00000000`, no trap | the same |
 
 What probes 53 to 5A show:
@@ -629,6 +629,7 @@ What these values show:
 
 - **The paused RTC rate of this emulator is 0.1% under hardware.** Screen 14 gives `0x0F44` here, against `0x0F3F` on hardware. Integer rounding in `RTC_TICK_CYCLES_PAUSED` causes that difference.
 - **The interrupt cost of this emulator is 2.2% under hardware.** See screen 7 above.
-- **Bits 3 and 6 of `F_WAIT2` change a read of flash on real hardware, and they have no effect on a read here** (probes 47 to 52).
+- **Bit 6 of `F_WAIT2` changes a read of flash on real hardware, and it has no effect on a read here** (probes 48, 4D to 4F, 51, 53, and 54).
+- **With bit 3, this emulator always gives the rule of probe 58.** On real hardware, with the watchdog of the probes unmasked, a read with bit 3 gave a different value at the start of the app, and approximately half of those runs stop with an undefined instruction (probes 4C and 50). No result gives that mechanism, thus this emulator does not model it.
 - **The time from a Timer2 expiry to an enable in the FIQ handler is approximately 12 to 14 CPU cycles shorter here.** Most of it is before the entry of the handler. See mode 14 of screen 13.
 - The remaining differences are 1 tick or less, which is inside the run-to-run jitter of the hardware itself.

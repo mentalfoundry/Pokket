@@ -137,6 +137,15 @@ typedef struct flash {
    bus_read8_untraced in memory.c. */
 #define FLASH_WAIT2_FLASH1_READS_ONES 0x02u
 
+/* With bit 3 of F_WAIT2 set, a read of FLASH1 gives the data with bit 7 = 1 and bit 5 = 0 in the low
+   byte of each halfword, which is the byte at an even address. Real hardware gives that rule at
+   each offset of two blocks, with each interrupt source masked (screen 29 of pk_timing_bench, probes
+   55, 56, and 58). With the watchdog of the probes unmasked, real hardware gave a different value
+   at the start of the app (probe 50), and no test gives the mechanism of that difference. No test
+   covers FLASH2 with each source masked, and this emulator does not change a read of FLASH2. See
+   bus_read8_untraced in memory.c. */
+#define FLASH_WAIT2_FLASH1_FORCES_BITS 0x08u
+
 /* Combines F_SN_LO and F_SN_HI the same way that SWI 0Ah
    (FlashReadSerial) does. */
 uint32_t flash_get_serial(const flash_t *flash);

@@ -3620,6 +3620,21 @@ static void test_f_wait2_bit_1_reads_ones(void) {
     printf("test_f_wait2_bit_1_reads_ones OK\n");
 }
 
+static void test_f_wait2_bit_3_forces_bits_7_and_5(void) {
+    /* With bit 3 of F_WAIT2 set, a read of FLASH1 gives bit 7 = 1 and bit 5 = 0 in the low byte of each
+       halfword. The high byte does not change (screen 29, probes 55, 56, and 58). */
+    psemu_t *ps = make_cpu_with_one_block_app();
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2100, 0x03114353u);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2104, 0xFFFFFFFFu);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, 0x08u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH1_BASE + 0x100) == 0x039143D3u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH1_BASE + 0x104) == 0xFFDFFFDFu);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, 0u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH1_BASE + 0x100) == 0x03114353u);
+    psemu_destroy(ps);
+    printf("test_f_wait2_bit_3_forces_bits_7_and_5 OK\n");
+}
+
 static void test_flash_ctrl_read_values(void) {
     /* After a write of 2 to FLASH_CTRL+0 and of 0 to F_WAIT1 and F_WAIT2, +4 reads 0, and F_WAIT1 and
        F_WAIT2 read 4 (screen 29, probes 23 and 24). */
@@ -3727,6 +3742,7 @@ int main(void) {
     test_f_wait2_bit_4_slows_flash1();
     test_f_wait2_bits_1_and_6_slow_wram_fetches();
     test_f_wait2_bit_1_reads_ones();
+    test_f_wait2_bit_3_forces_bits_7_and_5();
     test_flash_ctrl_read_values();
     printf("all cpu tests passed\n");
     return 0;
