@@ -129,6 +129,14 @@ typedef struct flash {
    memory.c. */
 #define FLASH_WAIT2_WRAM_FETCH_WAIT 0x42u
 
+/* With bit 1 of F_WAIT2 set, each read of FLASH1 gives all ones. Real hardware gives FFFFFFFF for
+   seven words of different data at three addresses, from code in WRAM (screen 29 of
+   pk_timing_bench, probes 46, 49, and 4A). Code in FLASH1 thus fetches FFFFFFFF, which the CPU does
+   not execute (the condition NV). No test covers FLASH2 with this bit, and this emulator does not
+   change a read of FLASH2. The kernel and the apps of this project never write this bit. See
+   bus_read8_untraced in memory.c. */
+#define FLASH_WAIT2_FLASH1_READS_ONES 0x02u
+
 /* Combines F_SN_LO and F_SN_HI the same way that SWI 0Ah
    (FlashReadSerial) does. */
 uint32_t flash_get_serial(const flash_t *flash);

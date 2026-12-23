@@ -211,6 +211,9 @@ static uint8_t bus_read8_untraced(psemu_bus_t *bus, uint32_t addr) {
         if (!flash1_mapped(bus->flash, addr - PSEMU_FLASH1_BASE)) {
             bus->access_abort = 1;
         }
+        if ((bus->flash->wait2 & FLASH_WAIT2_FLASH1_READS_ONES) != 0u) {
+            return 0xFFu; /* see FLASH_WAIT2_FLASH1_READS_ONES in flash.h */
+        }
         return flash1_read8(bus->flash, addr - PSEMU_FLASH1_BASE);
     }
     if (addr >= PSEMU_FLASH2_BASE && addr < PSEMU_FLASH2_BASE + PSEMU_FLASH_SIZE) {

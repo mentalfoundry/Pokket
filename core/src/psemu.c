@@ -736,10 +736,13 @@ static void run_until(psemu_t *ps, uint64_t end, int stop_at_ack) {
            Of the buttons, only ACTION wakes the CPU. On real hardware, LEFT, RIGHT, UP, and DOWN do not
            end a clock stop, also with their interrupts enabled (screen 13 of pk_timing_bench, and the
            idle sleep of the BIOS). The RTC uses a separate oscillator (see rtc.h), and it ticks during
-           a clock stop. Thus an RTC tick can also wake the CPU. An app that steps a walking animation
-           enters clock stop between frames and waits for INT_RTC. No test on real hardware confirms
-           the RTC wake. The wake operation clears the CLK_STOP bit. One fact is unconfirmed: whether
-           real hardware clears the CLK_STOP bit automatically, or whether the kernel clears it. */
+           a clock stop. On real hardware, a rising edge of the RTC line during a stop ends the stop if
+           the RTC is unmasked, but it does not set the RTC request, also with the RTC masked (modes 13,
+           15, and 16 of screen 13). Thus the code after the store runs, and no RTC interrupt occurs
+           for that edge. A request that is in `hold` before the stop stays there, and it wakes the CPU
+           the same as an ACTION request. No test covers that condition. The wake operation clears the
+           CLK_STOP bit. One fact is unconfirmed: whether real hardware clears the CLK_STOP bit
+           automatically, or whether the kernel clears it. */
         if (clk_stopped(&ps->clk)) {
             static const uint32_t WAKE_SOURCES = INT_BTN_ACTION | INT_RTC;
             if (ps->intc.hold & ps->intc.enable & WAKE_SOURCES) {
@@ -759,7 +762,19 @@ static void run_until(psemu_t *ps, uint64_t end, int stop_at_ack) {
                     frac = 0;
                     real_time_cycles = 1u;
                 }
-                rtc_tick(&ps->rtc, &ps->intc, real_time_cycles);
+                {
+                    uint32_t rtc_held = ps->intc.hold & INT_RTC;
+                    int rtc_line = ps->rtc.int_line;
+                    rtc_tick(&ps->rtc, &ps->intc, real_time_cycles);
+                    if (!rtc_line && ps->rtc.int_line) {
+                        /* A rising edge during the stop. It sets no request, and it ends the stop
+                           if the RTC is unmasked (see above). */
+                        ps->intc.hold = (ps->intc.hold & ~INT_RTC) | rtc_held;
+                        if ((ps->intc.enable & INT_RTC) != 0u) {
+                            clk_clear_stop(&ps->clk);
+                        }
+                    }
+                }
                 dac_tick(&ps->dac, real_time_cycles);
                 continue;
             }

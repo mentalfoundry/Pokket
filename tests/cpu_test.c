@@ -2994,6 +2994,48 @@ static void test_clk_stop_halts_until_a_button_wakes_it(void) {
     printf("test_clk_stop_halts_until_a_button_wakes_it OK\n");
 }
 
+/* A CPU in a clock stop at a B . in RAM, with `enable` in the interrupt controller and no request. */
+static psemu_t *make_stopped_cpu(uint32_t enable) {
+    psemu_t *ps = psemu_create();
+    ps->has_bios = 1;
+    put32(ps, 0, 0xEAFFFFFEu); /* B . */
+    arm7tdmi_reset(&ps->cpu, 0);
+    psemu_bus_write32(&ps->bus, PSEMU_INTC_BASE + 0x8, enable);
+    psemu_bus_write32(&ps->bus, PSEMU_INTC_BASE + 0x10, 0xFFFFFFFFu);
+    psemu_bus_write32(&ps->bus, PSEMU_CLK_BASE + 0x4, 1u);
+    psemu_run(ps, 1u);
+    assert(psemu_clk_stopped(ps));
+    return ps;
+}
+
+static void test_clk_stop_rtc_edge_sets_no_request(void) {
+    /* During a stop, a rising edge of the RTC line ends the stop if the RTC is unmasked, and it sets
+       no RTC request. With the RTC masked, the edges set no request, and only ACTION ends the stop
+       (modes 13, 15, and 16 of screen 13). */
+    psemu_t *ps = make_stopped_cpu(INT_RTC | INT_BTN_ACTION);
+    int chunks = 0;
+    while (psemu_clk_stopped(ps) && chunks < 64) {
+        psemu_run(ps, RTC_TICK_CYCLES_RUN / 16u);
+        chunks++;
+    }
+    assert(!psemu_clk_stopped(ps));
+    assert(chunks <= 33);                   /* the next rising edge: in at most 1 second */
+    assert(ps->rtc.int_line);               /* a rising edge */
+    assert((ps->intc.hold & INT_RTC) == 0u); /* and no request */
+    psemu_destroy(ps);
+
+    ps = make_stopped_cpu(INT_BTN_ACTION);
+    psemu_run(ps, 3u * (uint32_t)PSEMU_ASSUMED_CPU_HZ);
+    assert(psemu_clk_stopped(ps));
+    assert((ps->intc.hold & INT_RTC) == 0u); /* three seconds of edges, and no request */
+    psemu_set_buttons(ps, PSEMU_BUTTON_FIRE);
+    psemu_run(ps, 10000u);
+    assert(!psemu_clk_stopped(ps));
+    assert((ps->intc.hold & INT_RTC) == 0u);
+    psemu_destroy(ps);
+    printf("test_clk_stop_rtc_edge_sets_no_request OK\n");
+}
+
 /* The tests below hold CPU behaviors that real hardware confirms with screens 19 to 29 of
    pk_timing_bench. Each expected value is the real-hardware value. See
    pk_timing_bench/VERIFICATION.md and docs/hardware-notes.md, "CPU". */
@@ -3563,6 +3605,21 @@ static void test_f_wait2_bits_1_and_6_slow_wram_fetches(void) {
     printf("test_f_wait2_bits_1_and_6_slow_wram_fetches OK\n");
 }
 
+static void test_f_wait2_bit_1_reads_ones(void) {
+    /* With bit 1 of F_WAIT2 set, each read of FLASH1 gives all ones, also for a word of 0. After a
+       write of 0, the read gives the data again (screen 29, probes 46, 49, and 4A). */
+    psemu_t *ps = make_cpu_with_one_block_app();
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2100, 0x84332211u);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2104, 0x00000000u);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, 0x02u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH1_BASE + 0x100) == 0xFFFFFFFFu);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH1_BASE + 0x104) == 0xFFFFFFFFu);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH_CTRL_BASE + 0x10, 0u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_FLASH1_BASE + 0x100) == 0x84332211u);
+    psemu_destroy(ps);
+    printf("test_f_wait2_bit_1_reads_ones OK\n");
+}
+
 static void test_flash_ctrl_read_values(void) {
     /* After a write of 2 to FLASH_CTRL+0 and of 0 to F_WAIT1 and F_WAIT2, +4 reads 0, and F_WAIT1 and
        F_WAIT2 read 4 (screen 29, probes 23 and 24). */
@@ -3649,6 +3706,7 @@ int main(void) {
     test_rtc_keeps_real_time();
     test_rtc_date_rolls_over_at_midnight();
     test_clk_stop_halts_until_a_button_wakes_it();
+    test_clk_stop_rtc_edge_sets_no_request();
     test_clk_stop_occurs_3_cycles_after_the_store();
     test_arm_swp_misaligned();
     test_arm_r15_reads_12_ahead();
@@ -3668,6 +3726,7 @@ int main(void) {
     test_f_wait2_bit_5_slows_wram();
     test_f_wait2_bit_4_slows_flash1();
     test_f_wait2_bits_1_and_6_slow_wram_fetches();
+    test_f_wait2_bit_1_reads_ones();
     test_flash_ctrl_read_values();
     printf("all cpu tests passed\n");
     return 0;
