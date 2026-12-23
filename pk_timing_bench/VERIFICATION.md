@@ -206,25 +206,41 @@ Thus the handler takes the same time on real hardware and in this emulator. Real
 |---|---|---|---|---|---|
 | Real hardware, run 1 | `0x00001818` | `0x00000200` | `0xFFFFFFFF` | `0x00100000` | 2026-12-17 |
 | Real hardware, runs 2 to 4 | `0x00000001`, `0x00002324`, `0x00004243` | `0x00000200` | `0xFFFFFFFF` | `0x00100000` | 2026-12-17 |
+| Real hardware, runs 5 to 7, the build of modes 16 and 17 | `0x00002425`, `0x00001011`, `0x00000203` | `0x00000200` | `0xFFFFFFFF` | `0x01100000` | 2026-12-23 |
 | This emulator | `0x00002930` | `0x00000200` | `0x02000200` | `0x00100001` | 2026-12-16 |
 
-On real hardware, in runs 2 to 4, the bar stays for approximately 1 second, and the RTC seconds increase by 1. Thus the next rising edge of the RTC line ends the stop, the same as mode 13. At the wake, the hold register has no RTC request, and the status register shows the line high. The CPSR is User mode with IRQ and FIQ enabled, and no IRQ occurs in the approximately 8 ms with the RTC unmasked. Thus the rising edge that ends the stop does not set the RTC request. A rising edge while the CPU runs sets it (mode 12). These results do not show if the latch does not see an edge during the stop, or if the wake clears the request. In run 1, the bar goes away almost immediately, and the RTC seconds do not change. The other rows are the same as in runs 2 to 4. These results do not give the cause of run 1.
+On real hardware, in runs 2 to 4, the bar stays for approximately 1 second, and the RTC seconds increase by 1. Thus the next rising edge of the RTC line ends the stop, the same as mode 13. At the wake, the hold register has no RTC request, and the status register shows the line high. The CPSR is User mode with IRQ and FIQ enabled, and no IRQ occurs in the approximately 8 ms with the RTC unmasked. Thus the rising edge that ends the stop does not set the RTC request. A rising edge while the CPU runs sets it (mode 12). Mode 16 gives the cause: the request does not see an edge during a stop. In run 1, the bar goes away almost immediately, and the RTC seconds do not change. The other rows are the same as in runs 2 to 7. Runs 5 to 7 give the RTC line high before the store, and each one wakes after approximately 1 second. Thus run 1 is 1 run of 7, and these results do not give its cause.
 
 In this emulator, the CPU takes the RTC interrupt before the first read after the wake. Thus row 2 has no request in the hold half, and row 3 has the RTC. This emulator sets the RTC request at the edge that ends the stop.
 
-From the build of modes 16 and 17, bits 24 to 31 of row 4 are the RTC line before the store (1 = high). This emulator gives `0x01100001`. The real-hardware runs above have 0 in those bits.
+From the build of modes 16 and 17, bits 24 to 31 of row 4 are the RTC line before the store (1 = high). This emulator gives `0x01100001`. Runs 1 to 4 above are from an earlier build, and they have 0 in those bits.
 
-**Mode 16, the RTC request during a stop.** The rows have the form of mode 15, without the RTC line in row 4. Row 3 is the hold register at the first IRQ, at the ACTION wake. No real-hardware run yet.
+**Mode 16, the RTC request during a stop.** The rows have the form of mode 15, without the RTC line in row 4. Row 3 is the hold register at the first IRQ, at the ACTION wake.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
+| Real hardware, ACTION after approximately 4 seconds | `0x00001721` | `0x00800200` | `0x00810201` | `0x00100DC1` | 2026-12-23 |
 | This emulator, ACTION after approximately 12 seconds | `0x00002942` | `0x02800000` | `0x02810201` | `0x0010225E` | 2026-12-18 |
 
-**Mode 17, the FIQ without the kernel.** Rows 1 and 2 are the Timer2 count at the entry of the handler and before the disable, with the handler in the FIQ slot and in FLASH1. Rows 3 and 4 are the same, with the handler in WRAM. No real-hardware run yet.
+On real hardware, the stop lasts 4 seconds of RTC time, thus at least three rising edges of the RTC line occur during it. At the first IRQ after the wake, the hold register has ACTION (`0001`) and bit 7 (`0080`, which each mode gives), and no RTC request. The callback acknowledges only the buttons, and the RTC is masked, thus no operation clears the request. Thus a rising edge during a stop does not set the RTC request. With modes 13 and 15: during a stop, a rising edge with the RTC unmasked ends the stop, and it does not set the request. This emulator sets the request at each edge during the stop (`0x0281` in row 3).
+
+**Mode 17, the FIQ without the kernel.** Rows 1 and 2 are the Timer2 count at the entry of the handler and before the disable, with the handler in the FIQ slot and in FLASH1. Rows 3 and 4 are the same, with the handler in WRAM.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
+| Real hardware, three runs | `0x000003EB` | `0x000003E1` or `0x000003E2` | `0x000003ED` or `0x000003EF` | `0x000003E6` or `0x000003E8` | 2026-12-23 |
 | This emulator | `0x000003EF` | `0x000003E5` | `0x000003F3` | `0x000003EC` | 2026-12-18 |
+
+The Timer2 ticks from the expiry, 1016 - each row:
+
+| | Real hardware | This emulator |
+|---|---|---|
+| To the entry, handler in FLASH1 | 13 | 9 |
+| To the disable, handler in FLASH1 | 22 or 23 | 19 |
+| To the entry, handler in WRAM | 9 or 11 | 5 |
+| To the disable, handler in WRAM | 16 or 18 | 12 |
+
+With no kernel code, real hardware gets to the entry of the handler 4 to 6 Timer2 ticks after this emulator, approximately 8 to 12 CPU cycles. Through the kernel (mode 14), the difference is 3 to 5 ticks. The time from the entry to the disable is the same on real hardware and in this emulator. Thus the FIQ vector handler of the kernel does not give the difference. It is in the time from the expiry of Timer2 to the first instruction of the handler: the time for the CPU to see the FIQ, the FIQ entry, and the `LDR PC` of the vector at `0x1C`. This mode does not divide those parts.
 
 **Mode 5, the hold bit of a held button.** Each row is the hold register (high) and the status register (low). Row 1 is at the start, with DOWN down. Row 2 is after the mask of each source and an acknowledge of DOWN. Row 3 is approximately 10 ms later. Row 4 is after the release of DOWN.
 
@@ -506,20 +522,27 @@ Probes 40 to 48, on the same unit, on 2026-12-17. Probes 40 to 42 measure bit 4 
 | 47 (the same, `F_WAIT2 = 0x08`), three runs | `47010000 84932291 84332211 00000000` | `47010000 84332211 84332211 00000000` |
 | 48 (the same, `F_WAIT2 = 0x40`) | `48010000 0000FFFF 84332211 00000000` | `48010000 84332211 84332211 00000000` |
 
-Probes 49 to 52, with no real-hardware run yet. This emulator does not model the read values of flash with bits 1, 3, and 6, thus it gives the data.
+Probes 49 to 52, on the same unit, on 2026-12-23. This emulator does not model the read values of flash with bits 3 and 6, thus it gives the data.
 
-| probe | this emulator |
-|---|---|
-| 49 (bit 1: `00000000`, `FFFFFFFF`, `55AA55AA`) | `49010000 00000000 FFFFFFFF 55AA55AA` |
-| 4A (bit 1: `AA55AA55`, `01234567`, `89ABCDEF`) | `4A010000 AA55AA55 01234567 89ABCDEF` |
-| 4B (bit 3, the words of 49) | `4B010000 00000000 FFFFFFFF 55AA55AA` |
-| 4C (bit 3, the words of 4A) | `4C010000 AA55AA55 01234567 89ABCDEF` |
-| 4D (bit 6, the words of 49) | `4D010000 00000000 FFFFFFFF 55AA55AA` |
-| 4E (bit 6, the words of 4A) | `4E010000 AA55AA55 01234567 89ABCDEF` |
-| 4F (bit 6, FLASH1 + 0 to + 8) | `4F010000 03114353 6A826F82 73824081` |
-| 50 (bit 3, FLASH1 + 0 to + 8) | `50010000 03114353 6A826F82 73824081` |
-| 51 (bit 6, FLASH2 + 0 to + 8) | `51010000 0000434D 00000000 00000000` |
-| 52 (bit 3, FLASH2 + 0 to + 8) | `52010000 0000434D 00000000 00000000` |
+| probe | real hardware | this emulator |
+|---|---|---|
+| 49 (bit 1: `00000000`, `FFFFFFFF`, `55AA55AA`) | `49010000 FFFFFFFF FFFFFFFF FFFFFFFF` | `49010000 00000000 FFFFFFFF 55AA55AA` |
+| 4A (bit 1: `AA55AA55`, `01234567`, `89ABCDEF`) | `4A010000 FFFFFFFF FFFFFFFF FFFFFFFF` | `4A010000 AA55AA55 01234567 89ABCDEF` |
+| 4B (bit 3, the words of 49) | `4B010000 00800080 FFDFFFDF 558A558A` | `4B010000 00000000 FFFFFFFF 55AA55AA` |
+| 4C (bit 3, the words of 4A) | `4C010000 AAD5AAD5 018345C7 898BCDCF`, or a trap `02` in approximately half of the runs | `4C010000 AA55AA55 01234567 89ABCDEF` |
+| 4D (bit 6, the words of 49) | `4D010000 FFFFFFFF FFFFFFFF FFFFFFFF` | `4D010000 00000000 FFFFFFFF 55AA55AA` |
+| 4E (bit 6, the words of 4A) | `4E010000 FFFFFFFF FFFFFFFF FFFFFFFF` | `4E010000 AA55AA55 01234567 89ABCDEF` |
+| 4F (bit 6, FLASH1 + 0 to + 8) | `4F010000 EEE43A21 FFFFFFFF FFFF0013` | `4F010000 03114353 6A826F82 73824081` |
+| 50 (bit 3, FLASH1 + 0 to + 8) | `50010000 03114353 6A026F02 73024001`, or a trap `02` | `50010000 03114353 6A826F82 73824081` |
+| 51 (bit 6, FLASH2 + 0 to + 8) | `51010000 EEE43A21 FFFFFFFF FFFF0013` | `51010000 0000434D 00000000 00000000` |
+| 52 (bit 3, FLASH2 + 0 to + 8) | `52010000 0000434D 00000000 00000000` | the same |
+
+What probes 49 to 52 show:
+
+- **With bit 1, each read of FLASH1 gives `FFFFFFFF`.** Probes 46, 49, and 4A give it for seven words of different data at three addresses.
+- **With bit 6, a read of flash gives the ID and calibration area, at the offset in the block.** At + 0 of the app in FLASH1 and of the card in FLASH2, the read gives `EEE43A21`, which is the hardware ID of this unit (`F_SN_HI` at + 2, `F_SN_LO` at + 0). The ID editor gives the same value. At + 8, the read gives `0013` in the low half, at the position of `F_CAL`. At + 4 and at the six pattern words, the read gives `FFFFFFFF`, and probe 48 gives `0000FFFF`. The data does not change any of these values.
+- **With bit 3, a read of flash changes only bits 7 and 5 of the low byte of each halfword, and the values depend on the address.** At the pattern words and at the data of probe 3, bit 7 is 1 and bit 5 is 0. At + 0 to + 8 of FLASH1, bit 7 is 0. The data of + 0 to + 8 of FLASH1 and FLASH2 has bit 5 clear in each low byte, thus these probes do not show bit 5 there. These results do not give a rule for each address.
+- **A probe with bit 3 sometimes stops with an undefined instruction.** Probes 4C and 50 give the trap `02` in approximately half of the runs, with the same rows `05FFDA40` (or `D5FFDA40`), `60000010`, and `FDFFDC20`, and probe 4B gave no trap. The trap does not depend on the address that the probe reads. Rows 2 and 4 are relative to a probe target that no probe of this run wrote, thus they do not give the address of the trap.
 
 What probes 40 to 48 show:
 
