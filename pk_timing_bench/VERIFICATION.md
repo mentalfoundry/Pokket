@@ -242,6 +242,18 @@ The Timer2 ticks from the expiry, 1016 - each row:
 
 With no kernel code, real hardware gets to the entry of the handler 4 to 6 Timer2 ticks after this emulator, approximately 8 to 12 CPU cycles. Through the kernel (mode 14), the difference is 3 to 5 ticks. The time from the entry to the disable is the same on real hardware and in this emulator. Thus the FIQ vector handler of the kernel does not give the difference. It is in the time from the expiry of Timer2 to the first instruction of the handler: the time for the CPU to see the FIQ, the FIQ entry, and the `LDR PC` of the vector at `0x1C`. This mode does not divide those parts.
 
+**Mode 18, the FIQ vector with no load.** The handler is the copy in WRAM. Rows 1 and 2 are with a `B` at the FIQ vector, and rows 3 and 4 with its usual `LDR PC`. No real-hardware run yet.
+
+| Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
+|---|---|---|---|---|---|
+| This emulator | `0x000003F4` | `0x000003ED` | `0x000003F3` | `0x000003EC` | 2026-12-23 |
+
+**Mode 19, the same with an IRQ.** Timer1, its IRQ, and a handler in the IRQ slot. Rows 1 and 2 are the handler in FLASH1, and rows 3 and 4 the copy in WRAM. No real-hardware run yet.
+
+| Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
+|---|---|---|---|---|---|
+| This emulator | `0x000003ED` | `0x000003E4` | `0x000003F0` | `0x000003E9` | 2026-12-23 |
+
 **Mode 5, the hold bit of a held button.** Each row is the hold register (high) and the status register (low). Row 1 is at the start, with DOWN down. Row 2 is after the mask of each source and an acknowledge of DOWN. Row 3 is approximately 10 ms later. Row 4 is after the release of DOWN.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
@@ -489,14 +501,14 @@ What probes 23 to 37 show:
 - **A Thumb abort gives the same LR offsets as the ARM state.** A data abort gives the address of the instruction + 8, and a prefetch abort gives the address + 4. The SPSR holds the T bit.
 - **A Thumb `BX` to the ARM state keeps bit 1 of the address**, the same as the ARM `BX` of probe D.
 
-Probes 38 to 3F, on the same unit, on 2026-12-17. Probes 38 to 3D write one bit of `F_WAIT2` each. Probes 3E and 3F time a write to WRAM and a fetch from WRAM, with bit 5 clear and set. This emulator does not model the read values of flash with bits 1, 3, and 6. In the build of probes 49 to 52, `wait_read_loop` is 0x50 bytes higher than in the build of the run, thus row 2 of probe 3B is 0x50 higher.
+Probes 38 to 3F, on the same unit, on 2026-12-17. Probes 38 to 3D write one bit of `F_WAIT2` each. Probes 3E and 3F time a write to WRAM and a fetch from WRAM, with bit 5 clear and set. This emulator does not model the read values of flash with bits 1, 3, and 6. In the build of probes 53 to 5A, `wait_read_loop` is 0x70 bytes higher than in the build of the run, thus row 2 of probe 3B is 0x70 higher.
 
 | probe | real hardware | this emulator |
 |---|---|---|
 | 38 (`F_WAIT2 = 0x02`) | `38FF0000 00000000 00000000 00000000`: the device stops | the same |
 | 39 (`F_WAIT2 = 0x04`) | `39010000 00000BB8 00000C81 00000BB9` | the same |
 | 3A (`F_WAIT2 = 0x08`) | `3AFF0000 00000000 00000000 00000000`: the device stops | `3A010000 00000BB8 00000C81 00000BB9` |
-| 3B (`F_WAIT2 = 0x10`) | `3B060000 020041A8 20000010 0000D145`: the watchdog | `3B060000 020041F8 20000010 0000D145`, with the build of probes 49 to 52 |
+| 3B (`F_WAIT2 = 0x10`) | `3B060000 020041A8 20000010 0000D145`: the watchdog | `3B060000 02004218 20000010 0000D145`, with the build of probes 53 to 5A |
 | 3C (`F_WAIT2 = 0x40`) | `3CFF0000 00000000 00000000 00000000`: the device stops | `3C010000 00000BB8 00000C81 00000BB9` |
 | 3D (`F_WAIT2 = 0x80`) | `3D010000 00000BB9 00000C80 00000BB8` | `3D010000 00000BB8 00000C81 00000BB9` |
 | 3E (WRAM writes, `F_WAIT2` = 0 and `0x20`) | `3E010000 00000ABE 00000BB8 00000000` | the same |
@@ -543,6 +555,18 @@ What probes 49 to 52 show:
 - **With bit 6, a read of flash gives the ID and calibration area, at the offset in the block.** At + 0 of the app in FLASH1 and of the card in FLASH2, the read gives `EEE43A21`, which is the hardware ID of this unit (`F_SN_HI` at + 2, `F_SN_LO` at + 0). The ID editor gives the same value. At + 8, the read gives `0013` in the low half, at the position of `F_CAL`. At + 4 and at the six pattern words, the read gives `FFFFFFFF`, and probe 48 gives `0000FFFF`. The data does not change any of these values.
 - **With bit 3, a read of flash changes only bits 7 and 5 of the low byte of each halfword, and the values depend on the address.** At the pattern words and at the data of probe 3, bit 7 is 1 and bit 5 is 0. At + 0 to + 8 of FLASH1, bit 7 is 0. The data of + 0 to + 8 of FLASH1 and FLASH2 has bit 5 clear in each low byte, thus these probes do not show bit 5 there. These results do not give a rule for each address.
 - **A probe with bit 3 sometimes stops with an undefined instruction.** Probes 4C and 50 give the trap `02` in approximately half of the runs, with the same rows `05FFDA40` (or `D5FFDA40`), `60000010`, and `FDFFDC20`, and probe 4B gave no trap. The trap does not depend on the address that the probe reads. Rows 2 and 4 are relative to a probe target that no probe of this run wrote, thus they do not give the address of the trap.
+
+Probes 53 to 5A, with no real-hardware run yet. This emulator does not model the read values of flash with bits 3 and 6, thus its scans see the data of the app, and the numbers of results are large.
+
+| probe | this emulator |
+|---|---|
+| 53 (a scan of block 0 with bit 6) | `53010000 00000FFF 00004353 00020311` |
+| 54 (a scan of block 1 with bit 6) | `54010000 00001000 00004070 0002E92D` |
+| 55 (a scan of block 0 with bit 3) | `55010000 00000B24 00000000 00040080` |
+| 56 (a scan of block 1 with bit 3) | `56010000 00000CC0 00000020 00040000` |
+| 58 (the reads of probe 50, no wait) | `58010000 03114353 6A826F82 73824081` |
+| 59 (the same, a wait of `0x400` loops) | `59010000 03114353 6A826F82 73824081` |
+| 5A (the same, a wait of `0x40000` loops) | `5A010000 03114353 6A826F82 73824081` |
 
 What probes 40 to 48 show:
 

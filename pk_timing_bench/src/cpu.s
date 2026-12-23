@@ -800,6 +800,13 @@ und_thumb_insn:
 @        4D  bit 6, flash_patterns + 0     4E  bit 6, flash_patterns + 12
 @        4F  bit 6, FLASH1 + 0             50  bit 3, FLASH1 + 0
 @        51  bit 6, FLASH2 + 0             52  bit 3, FLASH2 + 0
+@  53, 54  a scan of block 0 (53) or block 1 (54) of the app with bit 6 of F_WAIT2 set. The scan
+@      keeps each halfword that is not FFFF. See probe_scan.
+@  55, 56  a scan of block 0 (55) or block 1 (56) of the app with bit 3 set. The scan keeps each
+@      offset where bits 7 and 5 of the low byte change. See probe_scan.
+@  57  shows the results of the last scan, three for each press of DOWN. See probe_scan_show.
+@  58 to 5A  the reads of probe 50, then a wait in WRAM of 0 (58), 0x400 (59), or 0x40000 (5A)
+@      loops before the return to flash. See probe_read3_wait.
 @ In probes 0 and 6 to D, the word at the target is MOV r1,PC, and each other word of probe_pad is
 @ BX r3. r3 holds the address of probe_pc_back. If the probe returns, row 2 is r1 minus the aligned
 @ target: 8 if R15 was aligned, A if not, and 0 if MOV r1,PC did not execute.
@@ -1691,6 +1698,8 @@ draw_stop_rows:
 @  15  stop_test_rtc_wake_hold  the stop of mode 13, with a read of the INTC after the wake, and no mask
 @  16  stop_test_rtc_latch  a stop with only ACTION unmasked: does an RTC edge set the request?
 @  17  stop_test_fiq_direct the rearm of mode 14, with a handler in the FIQ slot of the vector table
+@  18  stop_test_fiq_branch the handler of mode 17 in WRAM, with a B at the FIQ vector and with its LDR PC
+@  19  stop_test_irq_direct the same as mode 17, with Timer1 and a handler in the IRQ slot
 @ -> r1 = 1 if this function used a press, and 0 if not. Keeps r0 and r4 to r11.
     .global stop_buttons
 stop_buttons:
@@ -1746,6 +1755,8 @@ stop_modes:
     .word stop_test_rtc_wake_hold @ 15
     .word stop_test_rtc_latch   @ 16
     .word stop_test_fiq_direct  @ 17
+    .word stop_test_fiq_branch  @ 18
+    .word stop_test_irq_direct  @ 19
 
 @ The masked mode of screen 13. It is the same as stop_test_phased, but Timer1 stays masked. Only
 @ ACTION is unmasked, for the wake, and its handler acknowledges only the buttons. Thus each Timer1
@@ -1805,6 +1816,8 @@ stop_rows:
     .word WRAM_STOP_M10
     .word WRAM_STOP_M11
     .word WRAM_STOP_M12
+    .word WRAM_STOP_M13
+    .word WRAM_STOP_M13
     .word WRAM_STOP_M13
     .word WRAM_STOP_M13
     .word WRAM_STOP_M13
@@ -2811,6 +2824,14 @@ probe_table:
     .word probe_read3_50        @ 50
     .word probe_read3_51        @ 51
     .word probe_read3_52        @ 52
+    .word probe_scan_53         @ 53
+    .word probe_scan_54         @ 54
+    .word probe_scan_55         @ 55
+    .word probe_scan_56         @ 56
+    .word probe_scan_show       @ 57
+    .word probe_read3_wait_58   @ 58
+    .word probe_read3_wait_59   @ 59
+    .word probe_read3_wait_5a   @ 5A
 
 @ Probe 23. Reads the flash control registers, and writes nothing.
 probe_flash_regs_a:
@@ -4360,6 +4381,445 @@ fiq_direct_code:
 4:  .word WRAM_FIQ_COUNTS
 5:  .word WRAM_REARM2_COUNTER
 fiq_direct_code_end:
+
+@ ---------------------------------------------------------------------------------------------
+@ Probes 53 to 57: a scan of one block of the app with bit 6 or bit 3 of F_WAIT2 set. The scan code
+@ runs from WRAM_SCAN_CODE, and it writes its results to WRAM_SCAN: the number of results, then
+@ the first SCAN_ENTRIES results. Each result is the offset in the block (bits 16 to 31) and a
+@ halfword (bits 0 to 15). The probe masks each interrupt source during the scan, thus the watchdog
+@ does not end it. Probe 57 shows the results.
+
+@ For a copy in WRAM. r0 = the address of F_WAIT2, r1 = a value, r5 = WRAM_SCAN, r6 = the start,
+@ r7 = the number of words. Keeps each halfword that is not FFFF. Uses r2 to r4 and r8 to r11.
+wram_scan6_code:
+    str r1, [r0]
+    mov r8, #0                          @ the number of results
+    mov r9, #0                          @ the offset
+    add r11, r5, #4
+    ldr r10, 9f
+1:  ldr r2, [r6, r9]
+    mov r3, r2, lsl #16
+    mov r3, r3, lsr #16                 @ the halfword at the offset
+    cmp r3, r10
+    beq 2f
+    orr r4, r3, r9, lsl #16
+    cmp r8, #SCAN_ENTRIES
+    strlo r4, [r11, r8, lsl #2]
+    add r8, r8, #1
+2:  mov r3, r2, lsr #16                 @ the halfword at the offset + 2
+    cmp r3, r10
+    beq 3f
+    add r4, r9, #2
+    orr r4, r3, r4, lsl #16
+    cmp r8, #SCAN_ENTRIES
+    strlo r4, [r11, r8, lsl #2]
+    add r8, r8, #1
+3:  add r9, r9, #4
+    subs r7, r7, #1
+    bne 1b
+    mov r3, #0
+    str r3, [r0]
+    str r8, [r5]
+    bx lr
+9:  .word 0xFFFF
+wram_scan6_code_end:
+
+@ For a copy in WRAM. The same inputs as wram_scan6_code. Keeps the halfword AND 0x00A0 (bits 7 and
+@ 5 of the low byte) at each offset where it is different from the halfword before.
+wram_scan3_code:
+    str r1, [r0]
+    mov r8, #0
+    mov r9, #0
+    add r11, r5, #4
+    mvn r10, #0                         @ the value before: none
+1:  ldr r2, [r6, r9]
+    and r3, r2, #0xA0                   @ the halfword at the offset
+    cmp r3, r10
+    beq 2f
+    mov r10, r3
+    orr r4, r3, r9, lsl #16
+    cmp r8, #SCAN_ENTRIES
+    strlo r4, [r11, r8, lsl #2]
+    add r8, r8, #1
+2:  mov r3, r2, lsr #16                 @ the halfword at the offset + 2
+    and r3, r3, #0xA0
+    cmp r3, r10
+    beq 3f
+    mov r10, r3
+    add r4, r9, #2
+    orr r4, r3, r4, lsl #16
+    cmp r8, #SCAN_ENTRIES
+    strlo r4, [r11, r8, lsl #2]
+    add r8, r8, #1
+3:  add r9, r9, #4
+    subs r7, r7, #1
+    bne 1b
+    mov r3, #0
+    str r3, [r0]
+    str r8, [r5]
+    bx lr
+wram_scan3_code_end:
+
+probe_scan_53:
+    mov r1, #0x40
+    ldr r6, =FLASH1_BASE
+    ldr r2, =wram_scan6_code
+    ldr r3, =wram_scan6_code_end
+    b probe_scan
+probe_scan_54:
+    mov r1, #0x40
+    ldr r6, =FLASH1_BASE + 0x2000
+    ldr r2, =wram_scan6_code
+    ldr r3, =wram_scan6_code_end
+    b probe_scan
+probe_scan_55:
+    mov r1, #0x08
+    ldr r6, =FLASH1_BASE
+    ldr r2, =wram_scan3_code
+    ldr r3, =wram_scan3_code_end
+    b probe_scan
+probe_scan_56:
+    mov r1, #0x08
+    ldr r6, =FLASH1_BASE + 0x2000
+    ldr r2, =wram_scan3_code
+    ldr r3, =wram_scan3_code_end
+@ r1 = the value of F_WAIT2, r6 = the start of the block, r2 and r3 = the start and the end of the
+@ scan code. Rows 2 to 4: the number of results, and the first two results.
+probe_scan:
+    mov r12, r1
+    mov r4, r6
+    ldr r0, =WRAM_SCAN_CODE
+    mov r1, r2
+    sub r2, r3, r2
+    mov r2, r2, lsr #2
+    bl memcpy_words
+    ldr r0, =WRAM_SCAN_PAGE             @ probe 57 starts at the first page
+    mov r1, #0
+    str r1, [r0]
+    ldr r0, =INTC_MASK                  @ no interrupt during the scan
+    mvn r1, #0
+    str r1, [r0]
+    ldr r0, =FLASH_CTRL_BASE + 0x10
+    mov r1, r12
+    ldr r5, =WRAM_SCAN
+    mov r6, r4
+    ldr r7, =FLASH_BLOCK_WORDS
+    ldr r3, =WRAM_SCAN_CODE
+    adr lr, 1f
+    bx r3
+1:  ldr r5, =WRAM_SCAN
+    ldr r1, [r5]
+    ldr r2, [r5, #4]
+    ldr r3, [r5, #8]
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ Probe 57. Each press of DOWN shows the next page of the results of the last scan. Page 0: the
+@ number of results, and results 0 and 1. Page n: results 3n - 1 to 3n + 1. EEEEEEEE after the last
+@ result.
+probe_scan_show:
+    ldr r4, =WRAM_SCAN_PAGE
+    ldr r5, [r4]
+    add r0, r5, #1
+    str r0, [r4]
+    ldr r6, =WRAM_SCAN
+    ldr r7, [r6]                        @ the number of results
+    cmp r7, #SCAN_ENTRIES
+    movhi r7, #SCAN_ENTRIES             @ the number that WRAM_SCAN holds
+    add r8, r5, r5, lsl #1
+    sub r8, r8, #1                      @ the index of row 2
+    bl scan_entry
+    mov r9, r0
+    cmp r5, #0
+    ldreq r9, [r6]                      @ page 0: the number of results
+    add r8, r8, #1
+    bl scan_entry
+    mov r10, r0
+    add r8, r8, #1
+    bl scan_entry
+    mov r3, r0
+    mov r1, r9
+    mov r2, r10
+    mov r0, #1
+    b probe_finish
+
+@ r6 = WRAM_SCAN, r7 = the number of results that it holds, r8 = an index -> r0 = that result, or
+@ EEEEEEEE.
+scan_entry:
+    cmp r8, r7                          @ an index of -1 is also out of range
+    addlo r0, r6, #4
+    ldrlo r0, [r0, r8, lsl #2]
+    ldrhs r0, =0xEEEEEEEE
+    bx lr
+    .ltorg
+
+@ Probes 58 to 5A. The reads of probe 50 from WRAM code, then a write of 0 to F_WAIT2, then a wait of
+@ r7 loops in WRAM before the return to flash. Each interrupt source is masked.
+wram_read3_wait_code:
+    str r1, [r0]
+    mov r3, #16
+1:  subs r3, r3, #1
+    bne 1b
+    ldr r1, [r6]
+    ldr r2, [r6, #4]
+    ldr r3, [r6, #8]
+    mov r4, #0
+    str r4, [r0]
+    cmp r7, #0
+    beq 3f
+2:  subs r7, r7, #1
+    bne 2b
+3:  bx lr
+wram_read3_wait_code_end:
+
+probe_read3_wait_58:
+    mov r7, #0
+    b probe_read3_wait
+probe_read3_wait_59:
+    mov r7, #0x400
+    b probe_read3_wait
+probe_read3_wait_5a:
+    mov r7, #0x40000
+probe_read3_wait:
+    ldr r1, =wram_read3_wait_code
+    ldr r2, =wram_read3_wait_code_end
+    bl wram_copy
+    ldr r0, =INTC_MASK
+    mvn r1, #0
+    str r1, [r0]
+    ldr r0, =FLASH_CTRL_BASE + 0x10
+    mov r1, #0x08
+    ldr r6, =FLASH1_BASE
+    bl wram_call_read3
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ ---------------------------------------------------------------------------------------------
+@ Mode 18 of screen 13 (12). The measurement of mode 17, with the copy of the handler in WRAM. A B at
+@ 0x1C reaches only 32MB, thus it cannot reach FLASH1, and both measurements use the copy:
+@   Rows 1 and 2: the FIQ vector at 0x1C is a B to the handler, in place of its LDR PC from
+@          KERNEL_FIQ_SLOT. Thus the CPU goes from the FIQ entry to the handler with no load. The mode
+@          writes the old word back after the measurement.
+@   Rows 3 and 4: the handler in KERNEL_FIQ_SLOT, the same as rows 3 and 4 of mode 17.
+stop_test_fiq_branch:
+    push {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    ldr r9, =WRAM_STOP_M13
+    mov r0, #0
+    str r0, [r9]
+    str r0, [r9, #4]
+    str r0, [r9, #8]
+    str r0, [r9, #12]
+    ldr r0, =TIMER0_BASE                @ keep Timer0, then run it at /32
+    ldr r10, [r0]
+    ldr r11, [r0, #8]
+    mov r1, #0
+    str r1, [r0, #8]
+    ldr r1, =0xFFFF
+    str r1, [r0]
+    mov r1, #TIMER0_CTRL_DIV32
+    str r1, [r0, #8]
+    ldr r1, =fiq_direct_code
+    ldr r2, =fiq_direct_code_end
+    bl wram_copy
+
+    ldr r0, =WRAM_CPU_BUF               @ a B at the vector
+    bl rearm_measure_branch
+    ldr r0, =WRAM_FIQ_COUNTS
+    ldr r1, [r0]
+    str r1, [r9]                        @ row 1
+    ldr r1, [r0, #4]
+    str r1, [r9, #4]                    @ row 2
+    ldr r0, =WRAM_CPU_BUF               @ the LDR PC of the vector
+    bl rearm_measure_direct
+    ldr r0, =WRAM_FIQ_COUNTS
+    ldr r1, [r0]
+    str r1, [r9, #8]                    @ row 3
+    ldr r1, [r0, #4]
+    str r1, [r9, #12]                   @ row 4
+
+    ldr r0, =TIMER0_BASE                @ write Timer0 back
+    mov r1, #0
+    str r1, [r0, #8]
+    str r10, [r0]
+    str r11, [r0, #8]
+    pop {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    bx lr
+    .ltorg
+
+@ Mode 19 of screen 13 (13). The same as mode 17, with Timer1 and its IRQ in place of Timer2 and its
+@ FIQ, and a handler in KERNEL_IRQ_SLOT. The handler saves r8 to r12 on the IRQ stack before it reads
+@ the count. Rows 1 to 4 have the form of mode 17, with the count of Timer1.
+stop_test_irq_direct:
+    push {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    ldr r4, =rearm_measure_irq
+
+@ r4 = the measurement routine: r0 = a handler -> WRAM_FIQ_COUNTS. Gives rows 1 to 4 for the handler
+@ in FLASH1 and for its copy in WRAM.
+stop_test_vector:
+    ldr r9, =WRAM_STOP_M13
+    mov r0, #0
+    str r0, [r9]
+    str r0, [r9, #4]
+    str r0, [r9, #8]
+    str r0, [r9, #12]
+    ldr r0, =TIMER0_BASE                @ keep Timer0, then run it at /32
+    ldr r10, [r0]
+    ldr r11, [r0, #8]
+    mov r1, #0
+    str r1, [r0, #8]
+    ldr r1, =0xFFFF
+    str r1, [r0]
+    mov r1, #TIMER0_CTRL_DIV32
+    str r1, [r0, #8]
+
+    ldr r5, =rearm_measure_irq
+    cmp r4, r5
+    ldreq r6, =irq_direct_code
+    ldreq r7, =irq_direct_code_end
+    ldrne r6, =fiq_direct_code
+    ldrne r7, =fiq_direct_code_end
+    mov r0, r6                          @ the handler in FLASH1
+    adr lr, 1f
+    bx r4
+1:  ldr r0, =WRAM_FIQ_COUNTS
+    ldr r1, [r0]
+    str r1, [r9]                        @ row 1
+    ldr r1, [r0, #4]
+    str r1, [r9, #4]                    @ row 2
+    mov r1, r6                          @ the copy in WRAM
+    mov r2, r7
+    bl wram_copy
+    ldr r0, =WRAM_CPU_BUF
+    adr lr, 2f
+    bx r4
+2:  ldr r0, =WRAM_FIQ_COUNTS
+    ldr r1, [r0]
+    str r1, [r9, #8]                    @ row 3
+    ldr r1, [r0, #4]
+    str r1, [r9, #12]                   @ row 4
+
+    ldr r0, =TIMER0_BASE                @ write Timer0 back
+    mov r1, #0
+    str r1, [r0, #8]
+    str r10, [r0]
+    str r11, [r0, #8]
+    pop {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    bx lr
+    .ltorg
+
+@ r0 = an FIQ handler -> r0 = the Timer0 ticks of EXP8_INTERRUPTS periods of Timer2. The same as
+@ rearm_measure_direct, but the word at the FIQ vector (0x1C) is a B to the handler during the
+@ measurement. Keeps r9 to r11.
+rearm_measure_branch:
+    push {r4, r5, r6, r7, r8, r9, r10, lr}
+    sub r1, r0, #0x1C + 8               @ the B at 0x1C
+    mov r1, r1, lsr #2
+    bic r1, r1, #0xFF000000
+    orr r1, r1, #0xEA000000
+    mov r2, #0x1C
+    ldr r10, [r2]                       @ keep the LDR PC of the vector
+    str r1, [r2]
+    mov r6, #0x1C
+    mov r8, #0                          @ a timer of Timer2
+    b rearm_measure_common
+
+@ r0 = an IRQ handler -> r0 = the Timer0 ticks of EXP8_INTERRUPTS periods of Timer1, with the
+@ handler in KERNEL_IRQ_SLOT. Keeps r9 to r11.
+rearm_measure_irq:
+    push {r4, r5, r6, r7, r8, r9, r10, lr}
+    mov r6, #KERNEL_IRQ_SLOT
+    ldr r10, [r6]                       @ keep the IRQ handler of the kernel
+    str r0, [r6]
+    mov r8, #1                          @ a timer of Timer1
+
+@ r6 = the address of the word to write back, r10 = its old value, r8 = 0 for Timer2 and FIQ, 1 for
+@ Timer1 and IRQ. Arms the timer, measures, and writes the word back.
+rearm_measure_common:
+    ldr r0, =WRAM_REARM2_COUNTER
+    mov r1, #0
+    str r1, [r0]
+    cmp r8, #0
+    ldreq r4, =TIMER2_BASE
+    ldrne r4, =TIMER1_BASE
+    ldr r5, [r4]                        @ keep the timer
+    ldr r7, [r4, #8]
+    mov r0, #0                          @ arm the timer
+    str r0, [r4, #8]
+    ldr r0, =EXP8_TIMER_PERIOD
+    str r0, [r4]
+    mov r0, #EXP8_TIMER_CTRL
+    str r0, [r4, #8]
+    ldr r0, =INTC_ENABLE                @ unmask only that timer
+    cmp r8, #0
+    ldreq r1, =INT_TIMER2_BIT
+    ldrne r1, =INT_TIMER1_BIT
+    str r1, [r0]
+
+    ldr r8, =WRAM_REARM2_COUNTER
+2:  ldr r0, [r8]                        @ start at an interrupt
+    cmp r0, #0
+    beq 2b
+    mov r0, #0
+    str r0, [r8]
+    ldr r2, =TIMER0_COUNT
+    ldr r3, [r2]
+3:  ldr r0, [r8]
+    cmp r0, #EXP8_INTERRUPTS
+    blo 3b
+    ldr r0, [r2]
+    sub r9, r3, r0                      @ Timer0 counts down
+    mov r9, r9, lsl #16
+    mov r9, r9, lsr #16
+
+    ldr r0, =INTC_MASK                  @ mask and acknowledge each source
+    mvn r1, #0
+    str r1, [r0]
+    ldr r0, =INTC_BASE
+    str r1, [r0, #0x10]
+    str r10, [r6]                       @ the old word again
+    mov r0, #0                          @ write the timer back
+    str r0, [r4, #8]
+    str r5, [r4]
+    str r7, [r4, #8]
+    mov r0, r9
+    pop {r4, r5, r6, r7, r8, r9, r10, lr}
+    bx lr
+    .ltorg
+
+@ The IRQ handler of mode 19, for KERNEL_IRQ_SLOT. The CPU is in IRQ mode. The handler saves r8 to
+@ r12 on the IRQ stack, then does the steps of fiq_direct_code with Timer1, and returns with SUBS
+@ PC,LR,#4. Its literals follow it, thus a copy in WRAM operates the same.
+irq_direct_code:
+    push {r8, r9, r10, r11, r12}
+    ldr r8, 1f
+    ldr r9, [r8, #4]                    @ the count at the entry
+    ldr r10, 2f
+    ldr r11, [r10]
+    str r11, [r10, #0x10]               @ acknowledge each pending source
+    ldr r11, [r8, #4]                   @ the count before the disable
+    mov r12, #0
+    str r12, [r8, #8]                   @ disable
+    ldr r12, 3f
+    str r12, [r8]                       @ the period
+    mov r12, #EXP8_TIMER_CTRL
+    str r12, [r8, #8]                   @ enable
+    ldr r12, 4f
+    str r9, [r12]
+    str r11, [r12, #4]
+    ldr r12, 5f
+    ldr r8, [r12]
+    add r8, r8, #1
+    str r8, [r12]
+    pop {r8, r9, r10, r11, r12}
+    subs pc, lr, #4
+1:  .word TIMER1_BASE
+2:  .word INTC_BASE
+3:  .word EXP8_TIMER_PERIOD
+4:  .word WRAM_FIQ_COUNTS
+5:  .word WRAM_REARM2_COUNTER
+irq_direct_code_end:
 
 @ The last 16 bytes of the app (see link.ld): the data of probe 34, and the Thumb code of probe 36,
 @ which runs into 0x02006000.
