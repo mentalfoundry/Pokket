@@ -747,6 +747,8 @@ static void run_until(psemu_t *ps, uint64_t end, int stop_at_ack) {
             static const uint32_t WAKE_SOURCES = INT_BTN_ACTION | INT_RTC;
             if (ps->intc.hold & ps->intc.enable & WAKE_SOURCES) {
                 clk_clear_stop(&ps->clk);
+                ps->cpu.fiq_wait = INT_RESPONSE_DELAY_CYCLES; /* a request at the wake: see cpu.h */
+                ps->cpu.irq_wait = INT_RESPONSE_DELAY_CYCLES;
             } else {
                 /* The clock moves to the next reference-cycle boundary, or to `end` if that is
                    sooner. No code executes here, thus this interval controls only the resolution of
@@ -772,6 +774,8 @@ static void run_until(psemu_t *ps, uint64_t end, int stop_at_ack) {
                         ps->intc.hold = (ps->intc.hold & ~INT_RTC) | rtc_held;
                         if ((ps->intc.enable & INT_RTC) != 0u) {
                             clk_clear_stop(&ps->clk);
+                            ps->cpu.fiq_wait = INT_RESPONSE_DELAY_CYCLES;
+                            ps->cpu.irq_wait = INT_RESPONSE_DELAY_CYCLES;
                         }
                     }
                 }

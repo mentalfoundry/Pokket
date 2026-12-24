@@ -419,6 +419,7 @@ static void test_arm_exception_return(void) {
     ps->cpu.r[15] = 0x60;
     ps->intc.enable |= INT_TIMER0;
     intc_set_line(&ps->intc, INT_TIMER0, 1); /* assert a real (enabled) interrupt source */
+    ps->cpu.fiq_wait = ps->cpu.irq_wait = INT_RESPONSE_DELAY_CYCLES; /* the full delay */
     arm7tdmi_step(&ps->cpu); /* delivers the IRQ instead of fetching at 0x60; LR_irq = 0x64 */
     assert(ps->cpu.r[15] == ARM_IRQ_VECTOR);
     assert(ps->cpu.r[14] == 0x64u);
@@ -932,6 +933,7 @@ static void test_timer_and_irq(void) {
     ps->cpu.r[13] = 0x9000;
     uint32_t old_cpsr = ps->cpu.cpsr;
     ps->cpu.r[15] = 0x30; /* address the pending IRQ preempts */
+    ps->cpu.fiq_wait = ps->cpu.irq_wait = INT_RESPONSE_DELAY_CYCLES; /* the full delay */
 
     arm7tdmi_step(&ps->cpu); /* delivers the IRQ instead of fetching at 0x30 */
 
@@ -988,6 +990,7 @@ static void test_fiq_delivery_and_priority(void) {
     ps->cpu.r[13] = 0x9000;
     uint32_t old_cpsr = ps->cpu.cpsr;
     ps->cpu.r[15] = 0x30;
+    ps->cpu.fiq_wait = ps->cpu.irq_wait = INT_RESPONSE_DELAY_CYCLES; /* the full delay */
 
     arm7tdmi_step(&ps->cpu); /* delivers the FIQ instead of fetching at 0x30 */
 
@@ -1037,6 +1040,7 @@ static void test_fiq_takes_priority_over_irq(void) {
     ps->cpu.cpsr &= ~(CPSR_F | CPSR_I);
     ps->cpu.r[13] = 0x9000;
     ps->cpu.r[15] = 0x30;
+    ps->cpu.fiq_wait = ps->cpu.irq_wait = INT_RESPONSE_DELAY_CYCLES; /* the full delay */
 
     arm7tdmi_step(&ps->cpu);
 
@@ -3620,6 +3624,36 @@ static void test_f_wait2_bit_1_reads_ones(void) {
     printf("test_f_wait2_bit_1_reads_ones OK\n");
 }
 
+static void test_interrupt_response_delay(void) {
+    /* After an IRQ line becomes asserted, the CPU executes instructions for INT_RESPONSE_DELAY_CYCLES
+       or more, and then it takes the interrupt. The entry takes 2 fetches and INT_ENTRY_EXTRA_CYCLES.
+       A line that stays asserted gets no new delay after the return of the handler (screen 13 of
+       pk_timing_bench, modes 2, 7, and 17 to 19). */
+    psemu_t *ps = make_arm_cpu();
+    uint32_t i, executed = 0, cycles;
+    enter_user_mode(ps);
+    for (i = 0; i < 16; i++) {
+        put32(ps, 0x40 + 4 * i, 0xE1A00000u); /* MOV r0, r0: 1 cycle in WRAM */
+    }
+    put32(ps, ARM_IRQ_VECTOR, 0xE25EF004u); /* SUBS PC, LR, #4 */
+    ps->cpu.r[15] = 0x40;
+    ps->intc.enable |= INT_TIMER0;
+    intc_set_line(&ps->intc, INT_TIMER0, 1);
+    while (ps->cpu.r[15] != ARM_IRQ_VECTOR && executed < 16) {
+        cycles = arm7tdmi_step(&ps->cpu);
+        executed++;
+    }
+    assert(executed == INT_RESPONSE_DELAY_CYCLES + 1u); /* the MOVs of the delay, then the entry */
+    assert(cycles == 2u + INT_ENTRY_EXTRA_CYCLES);
+    assert(ps->cpu.r[14] == 0x40u + 4u * INT_RESPONSE_DELAY_CYCLES + 4u);
+    arm7tdmi_step(&ps->cpu); /* the return, with the line still asserted */
+    assert(ps->cpu.r[15] == 0x40u + 4u * INT_RESPONSE_DELAY_CYCLES);
+    arm7tdmi_step(&ps->cpu); /* the entry again, with no instruction of the interrupted code */
+    assert(ps->cpu.r[15] == ARM_IRQ_VECTOR);
+    psemu_destroy(ps);
+    printf("test_interrupt_response_delay OK\n");
+}
+
 static void test_f_wait2_bit_3_forces_bits_7_and_5(void) {
     /* With bit 3 of F_WAIT2 set, a read of FLASH1 gives bit 7 = 1 and bit 5 = 0 in the low byte of each
        halfword. The high byte does not change (screen 29, probes 55, 56, and 58). */
@@ -3743,6 +3777,7 @@ int main(void) {
     test_f_wait2_bits_1_and_6_slow_wram_fetches();
     test_f_wait2_bit_1_reads_ones();
     test_f_wait2_bit_3_forces_bits_7_and_5();
+    test_interrupt_response_delay();
     test_flash_ctrl_read_values();
     printf("all cpu tests passed\n");
     return 0;

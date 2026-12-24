@@ -35,6 +35,8 @@ void arm7tdmi_reset(arm7tdmi_t *cpu, uint32_t reset_vector) {
     memset(cpu->r14_bank, 0, sizeof(cpu->r14_bank));
     memset(cpu->spsr_bank, 0, sizeof(cpu->spsr_bank));
     memset(cpu->r8_12_bank, 0, sizeof(cpu->r8_12_bank));
+    cpu->fiq_wait = 0;
+    cpu->irq_wait = 0;
     /* A real ARM7TDMI reset always enters Supervisor mode, in the ARM
        state. IRQ and FIQ are disabled. This is true for each SoC that
        contains this core. */
@@ -254,6 +256,8 @@ uint32_t psemu_debug_current_pc = 0;
 void (*psemu_exec_trace_cb)(uint32_t pc, uint32_t cpsr) = NULL;
 #endif
 
+static uint32_t step_instruction(arm7tdmi_t *cpu);
+
 uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
     psemu_debug_current_pc = cpu->r[15];
     /* After either flag is set, no defined operation remains. Thus this
@@ -275,45 +279,74 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
     cpu->trace_pos++;
     cpu->total_steps++;
     cpu->bus->pending_cycles = 0;
-    /* See docs/hardware-notes.md, "Interrupt controller", for the FIQ bit
-       mapping (INT_FIQ_MASK, Timer2, and COM).
-       A real ARM7TDMI tests FIQ before IRQ: FIQ has a higher priority in
-       the exception scheme. FIQ is also level-triggered, the same as
-       IRQ. It is hold & enable & INT_FIQ_MASK from the interrupt
-       controller, and not a single request. This code reads the level at
-       each step, the same as the IRQ test below. */
-    if (!(cpu->cpsr & CPSR_F) && intc_fiq_asserted(cpu->bus->intc)) {
-        /* The return address uses the same "SUBS PC, LR, #4" handler-exit
-           convention as IRQ.
-           LR_fiq is the address of the next instruction, plus 4. */
-        arm_enter_exception(cpu, ARM_MODE_FIQ, ARM_FIQ_VECTOR, cpu->r[15] + 4u);
-        /* A real ARM7TDMI sets F and I at FIQ entry.
-           IRQ entry, SWI entry, and abort entry set only I.
-           F prevents a second FIQ from an interruption of the handler
-           before the handler saves its state.
-           Each exception type uses arm_enter_exception, and that function
-           sets only I. Thus this code sets F here. */
-        cpu->cpsr |= CPSR_F;
-        /* Exception entry is a pipeline refill: two ARM-state fetches at
-           the vector. This is the same "2S+1N" shape as an SWI or a
-           branch. See docs/hardware-notes.md, "Memory access timing". */
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_FIQ_VECTOR, 0));
-        return cpu->bus->pending_cycles;
+    {
+        /* Each request line counts the cycles that it stays asserted, also while the CPSR masks it.
+           The CPU takes the interrupt when the CPSR permits it and the line has waited
+           INT_RESPONSE_DELAY_CYCLES (cpu.h). A line that stays asserted after the handler returns
+           has already waited, thus the CPU enters the handler again immediately. */
+        int fiq_line = intc_fiq_asserted(cpu->bus->intc);
+        int irq_line = intc_irq_asserted(cpu->bus->intc);
+        uint32_t cycles;
+        if (!fiq_line) {
+            cpu->fiq_wait = 0;
+        }
+        if (!irq_line) {
+            cpu->irq_wait = 0;
+        }
+        /* See docs/hardware-notes.md, "Interrupt controller", for the FIQ bit
+           mapping (INT_FIQ_MASK, Timer2, and COM).
+           A real ARM7TDMI tests FIQ before IRQ: FIQ has a higher priority in
+           the exception scheme. FIQ is also level-triggered, the same as
+           IRQ. It is hold & enable & INT_FIQ_MASK from the interrupt
+           controller, and not a single request. This code reads the level at
+           each step, the same as the IRQ test below. */
+        if (fiq_line && !(cpu->cpsr & CPSR_F) && cpu->fiq_wait >= INT_RESPONSE_DELAY_CYCLES) {
+            /* The return address uses the same "SUBS PC, LR, #4" handler-exit
+               convention as IRQ.
+               LR_fiq is the address of the next instruction, plus 4. */
+            arm_enter_exception(cpu, ARM_MODE_FIQ, ARM_FIQ_VECTOR, cpu->r[15] + 4u);
+            /* A real ARM7TDMI sets F and I at FIQ entry.
+               IRQ entry, SWI entry, and abort entry set only I.
+               F prevents a second FIQ from an interruption of the handler
+               before the handler saves its state.
+               Each exception type uses arm_enter_exception, and that function
+               sets only I. Thus this code sets F here. */
+            cpu->cpsr |= CPSR_F;
+            /* Exception entry is a pipeline refill: two ARM-state fetches at
+               the vector. This is the same "2S+1N" shape as an SWI or a
+               branch. See docs/hardware-notes.md, "Memory access timing". An
+               interrupt entry also takes INT_ENTRY_EXTRA_CYCLES (cpu.h). */
+            arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_FIQ_VECTOR, 0) + INT_ENTRY_EXTRA_CYCLES);
+            cycles = cpu->bus->pending_cycles;
+        } else if (irq_line && !(cpu->cpsr & CPSR_I) && cpu->irq_wait >= INT_RESPONSE_DELAY_CYCLES) {
+            /* On real hardware, IRQ is level-triggered. It is hold & enable &
+               INT_IRQ_MASK from the interrupt controller, and not a single
+               request.
+               This code reads the level at each step. It does not latch a
+               "pending" flag. Thus the CPU can enter the handler again for the
+               full time that the line stays asserted. */
+            /* The return address uses the "SUBS PC, LR, #4" handler-exit
+               convention: LR_irq is the address of the next instruction,
+               plus 4. */
+            arm_enter_exception(cpu, ARM_MODE_IRQ, ARM_IRQ_VECTOR, cpu->r[15] + 4u);
+            arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_IRQ_VECTOR, 0) + INT_ENTRY_EXTRA_CYCLES);
+            cycles = cpu->bus->pending_cycles;
+        } else {
+            cycles = step_instruction(cpu);
+        }
+        if (fiq_line && cpu->fiq_wait < INT_RESPONSE_DELAY_CYCLES) {
+            cpu->fiq_wait += cycles;
+        }
+        if (irq_line && cpu->irq_wait < INT_RESPONSE_DELAY_CYCLES) {
+            cpu->irq_wait += cycles;
+        }
+        return cycles;
     }
-    /* On real hardware, IRQ is level-triggered. It is hold & enable &
-       INT_IRQ_MASK from the interrupt controller, and not a single
-       request.
-       This code reads the level at each step. It does not latch a
-       "pending" flag. Thus the CPU can enter the handler again for the
-       full time that the line stays asserted. */
-    if (!(cpu->cpsr & CPSR_I) && intc_irq_asserted(cpu->bus->intc)) {
-        /* The return address uses the "SUBS PC, LR, #4" handler-exit
-           convention: LR_irq is the address of the next instruction,
-           plus 4. */
-        arm_enter_exception(cpu, ARM_MODE_IRQ, ARM_IRQ_VECTOR, cpu->r[15] + 4u);
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_IRQ_VECTOR, 0));
-        return cpu->bus->pending_cycles;
-    }
+}
+
+/* The fetch and the execute operation of one instruction, with the prefetch abort and the data
+   abort. -> the cycles of the step. */
+static uint32_t step_instruction(arm7tdmi_t *cpu) {
     uint32_t pc = cpu->r[15];
     uint32_t thumb = cpu->cpsr & CPSR_T;
     uint16_t thumb_instr = 0;

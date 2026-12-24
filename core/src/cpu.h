@@ -76,7 +76,30 @@ typedef struct {
     psemu_trace_entry_t trace[PSEMU_TRACE_SIZE];
     uint32_t trace_pos;    /* the next slot to write. This value wraps, thus it counts the total steps, modulo PSEMU_TRACE_SIZE */
     uint64_t total_steps;  /* a count of arm7tdmi_step calls that only increases. In practice it never wraps. */
+    /* The CPU cycles since the FIQ line and the IRQ line of the interrupt controller became asserted,
+       up to INT_RESPONSE_DELAY_CYCLES. Each value is 0 while its line is not asserted. See
+       arm7tdmi_step. */
+    uint32_t fiq_wait;
+    uint32_t irq_wait;
 } arm7tdmi_t;
+
+/* The response of the CPU to an IRQ or a FIQ. On real hardware, the time from a Timer expiry to the
+   first instruction of the handler is approximately 8 to 10 CPU cycles longer than an entry at the
+   next instruction with a refill of 2 fetches (screen 13 of pk_timing_bench, modes 14, 17, 18, and
+   19). The difference is the same for IRQ and FIQ, and also with a B at the vector. But the time that
+   an interrupt takes from the code that it interrupts is only approximately 2 cycles longer than
+   that entry (screen 7). Thus most of the difference is time in which the interrupted code continues:
+   - INT_RESPONSE_DELAY_CYCLES: the CPU executes instructions for this number of cycles or more after
+     the request is due, and then it takes the interrupt.
+   - INT_ENTRY_EXTRA_CYCLES: the entry takes this number of cycles more than its 2 fetches.
+   The two values agree with the measured values of those modes and of screen 7. They are a fit to
+   those measurements, not a model of the circuit. The time starts when the line becomes asserted.
+   A line that stays asserted, for example while ACTION stays down, gets no new delay at the return
+   of the handler, and a wake from a clock stop takes a request immediately. On real hardware, the
+   CPU executes only the handler while ACTION stays down after a wake (modes 2 and 3 of screen 13).
+   See psemu_run. */
+#define INT_RESPONSE_DELAY_CYCLES 6u
+#define INT_ENTRY_EXTRA_CYCLES 2u
 
 typedef struct {
     uint32_t value;

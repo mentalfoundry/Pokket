@@ -211,6 +211,8 @@ static void state_visit(psemu_t *ps, st_t *s) {
     st_flag(s, &ps->cpu.halted);
     st_flag(s, &ps->cpu.unimplemented);
     st_u64(s, &ps->cpu.total_steps);
+    st_u32(s, &ps->cpu.fiq_wait);
+    st_u32(s, &ps->cpu.irq_wait);
 
     /* Bus. The BIOS image is absent on purpose. See the top comment of this file. A frontend loads
        the BIOS before it loads a state. The peripheral pointers are also absent. */

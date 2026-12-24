@@ -20,7 +20,8 @@
    2: replaces the fractional carry of psemu_run with the clock of the machine (time).
    3: adds com.stat2_events and com.irq_level.
    4: adds flash.program_frame, flash.program_bytes_left, and flash.wait2.
-   5: adds clk.stop_delay. */
-#define PSEMU_STATE_VERSION 5u
+   5: adds clk.stop_delay.
+   6: adds cpu.fiq_wait and cpu.irq_wait. */
+#define PSEMU_STATE_VERSION 6u
 
 #endif
