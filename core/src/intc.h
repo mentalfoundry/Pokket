@@ -158,6 +158,11 @@ void intc_set_level_and_pulse(intc_t *intc, uint32_t line, int level);
    See ir_tick in ir.c for the source that needs this function. */
 void intc_clear_status_only(intc_t *intc, uint32_t line);
 
+/* Sets `line` in STATUS to `level` only. It does not change HOLD, thus it latches no request. Use it
+   for a level that changes with no edge of the signal, for example the idle level of the IR receiver
+   when receive mode becomes active. See ir_tick in ir.c. */
+void intc_set_status_only(intc_t *intc, uint32_t line, int level);
+
 int intc_irq_asserted(intc_t *intc);
 int intc_fiq_asserted(intc_t *intc);
 

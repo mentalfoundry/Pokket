@@ -313,16 +313,19 @@ void ir_tick(ir_t *ir, struct intc *intc, uint32_t cycles) {
     ir->clock_cycles += cycles;
 
     /* The receive path gives a signal only while receive mode is active. Thus the INT_IRDA level in
-       STATUS is 0 during a transmission and in standby.
-       This code clears only that level. A latched request in HOLD stays, and only an acknowledge from
-       software clears it. See intc_clear_status_only.
-
-       apply_rx_level writes that level only on an edge, and only while receive mode is active. Thus the
-       level from the last edge of a receive period stays after that period ends. The receive routine of
-       a real app needs the value at reset at the start of each receive period. That value is 0.
-       See docs/hardware-notes.md, "The INT_IRDA level is 0 during a transmission and in standby". */
+       STATUS is 0 during a transmission and in standby. While receive mode is active, the level is the
+       live line: 1 (idle) with no carrier, and 0 with a carrier. Thus the level is idle from the first
+       step of receive mode, also before any edge. A real app reads that idle level immediately: the
+       trade receiver of a trading-card app reads it within 1 ms, and its scan of IR from other devices
+       needs it before its wait for a signal. See docs/hardware-notes.md, "The INT_IRDA level".
+       This code sets only that level. It latches no request in HOLD, because a change of receive mode
+       is not an edge of the signal. A latched request in HOLD stays, and only an acknowledge from
+       software clears it. See intc_set_status_only. apply_rx_level gives the level and the request of
+       each edge. */
     if (!rx_listen_active(ir)) {
         intc_clear_status_only(intc, INT_IRDA);
+    } else {
+        intc_set_status_only(intc, INT_IRDA, !ir->rx_level);
     }
 
     for (;;) {

@@ -382,11 +382,10 @@ static void test_rx_queue_holds_a_full_message_without_dropping(void) {
 }
 
 static void test_rx_status_level_goes_away_when_the_receiver_stops_listening(void) {
-    /* The INT_IRDA level in STATUS goes away with the receive period that wrote it, because the
-       receive path gives no signal during a transmission or in standby.
-       A real app reads that level, and it needs the same condition at the start of each transfer.
-       This test uses the value at reset as the reference. That value is 0.
-       See ir_tick in core/src/ir.c. */
+    /* The INT_IRDA level in STATUS is 0 during a transmission and in standby, because the receive path
+       gives no signal then. While receive mode is active, the level is the live line: idle (1) with no
+       carrier, from the first step of receive mode, and the change of mode latches no request. A real
+       app reads that idle level at the start of each receive period. See ir_tick in core/src/ir.c. */
     psemu_t *ps = make_ps();
 
     assert((ps->intc.status & INT_IRDA) == 0u); /* the reference condition, before any IR traffic */
@@ -406,10 +405,12 @@ static void test_rx_status_level_goes_away_when_the_receiver_stops_listening(voi
     assert((ps->intc.status & INT_IRDA) == 0u);
     assert((ps->intc.hold & INT_IRDA) != 0u); /* the latched request from the edges above stays */
 
-    /* The next transfer starts in the same condition as the first transfer after a reset. */
+    /* The next receive period starts at the idle level, with no carrier, and it latches no request. */
+    ps->intc.hold &= ~INT_IRDA;
     psemu_bus_write32(&ps->bus, IRDA_MODE, RX_ACTIVE_MODE | IR_MODE_BFLT);
     ir_tick(&ps->ir, &ps->intc, 1u);
-    assert((ps->intc.status & INT_IRDA) == 0u);
+    assert((ps->intc.status & INT_IRDA) != 0u);
+    assert((ps->intc.hold & INT_IRDA) == 0u);
 
     /* Standby ends the receive period the same way. */
     ir_push_rx_edge(&ps->ir, ir_get_clock_cycles(&ps->ir), 1);

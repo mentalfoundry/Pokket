@@ -148,8 +148,12 @@ uint32_t intc_get_line(intc_t *intc, uint32_t line) {
     return intc->status & line;
 }
 
-static void intc_clear_status_only_body(intc_t *intc, uint32_t line) {
-    intc->status &= ~line;
+static void intc_set_status_only_body(intc_t *intc, uint32_t line, int level) {
+    if (level) {
+        intc->status |= line;
+    } else {
+        intc->status &= ~line;
+    }
     update_buttons(intc);
 }
 
@@ -194,12 +198,16 @@ void intc_set_line(intc_t *intc, uint32_t line, int state) {
     }
 }
 
-void intc_clear_status_only(intc_t *intc, uint32_t line) {
+void intc_set_status_only(intc_t *intc, uint32_t line, int level) {
     uint32_t hold = intc->hold, status = intc->status, enable = intc->enable;
-    intc_clear_status_only_body(intc, line);
+    intc_set_status_only_body(intc, line, level);
     if (intc->hold != hold || intc->status != status || intc->enable != enable) {
         intc->changes++;
     }
+}
+
+void intc_clear_status_only(intc_t *intc, uint32_t line) {
+    intc_set_status_only(intc, line, 0);
 }
 
 void intc_set_level_and_pulse(intc_t *intc, uint32_t line, int level) {

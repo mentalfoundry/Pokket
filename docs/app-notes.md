@@ -174,6 +174,16 @@ Two incorrect conclusions are recorded here, thus nobody repeats them:
 
 **The two apps are not equivalent here, and that difference is important.** The transfers of the serial-carrying app move its own app state, which is in its own blocks. That app still attempts no flash write during a fully verified bidirectional exchange. The trading-card app is the app that writes the save of the PS1 game. Thus use that app for a test of this path, and monitor for a `SWI 0x10` call that reaches FLASH2 block 1.
 
+### The scan of IR from other devices
+
+The trading-card app has a mode that receives a card from the IR of another device, for example a TV remote. The routine is at `0x02002F44` (Thumb). It sets receive mode with `IRDA_MODE = 0` at `0x02002EAC`, and it waits approximately 50 ms (`0x02000838` with `r0 = 6`). It then reads bit 12 of the INTC `STATUS` register (the live IR line) in three small loops, each with a timeout in `r3`:
+
+1. `0x02002F06`, from `0x02002F68`: the line must stay idle (1) for the timeout at `[0x02003174]`. A carrier (0) before that is a miss.
+2. `0x02002F22`, from `0x02002F72`: the app waits for a carrier, with the timeout at `[0x02003178]`. With no carrier in that time, the result is a miss.
+3. The loop from `0x02002F80`: the app measures up to 62 pulses with `0x02002EF2` and `0x02002F06`, and it keeps each width of 200 timer ticks or more.
+
+With no IR in the room, the scan keeps receive mode for approximately 9.5 seconds, and it then ends with a miss. This needs the idle level of the line at the start of receive mode (see "The INT_IRDA level" in `docs/hardware-notes.md`).
+
 ### How to get the edited card out of the emulator
 
 An edit that stays in the emulator has little use. Three public functions get content out, and all three are in `core/include/psemu/psemu.h`:

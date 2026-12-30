@@ -610,18 +610,16 @@ No available data separates offset `+0x8` from `IRDA_MISC`. Thus this emulator g
 
 A disassembly of the receive handler of a real app gives that polarity. The handler arms itself for level 0 before a carrier arrives, and it measures the sync burst as the interval that ends when the line returns to 1. No real-hardware measurement confirms the polarity directly.
 
-### The INT_IRDA level is 0 during a transmission and in standby
+### The INT_IRDA level
 
-**The `INT_IRDA` level in the INTC `STATUS` register is 0 during a transmission and in standby.** The receive path of a half-duplex transceiver gives a signal only while `IFMODE` selects receive and `STDBY` is clear. `ir_tick` in `core/src/ir.c` holds this rule. It uses `intc_clear_status_only`, which clears only the level. A latched request in `HOLD` stays, and only an acknowledge from software clears it.
+**The `INT_IRDA` level in the INTC `STATUS` register is 0 during a transmission and in standby, and it is the live line while receive mode is active.** The receive path of a half-duplex transceiver gives a signal only while `IFMODE` selects receive and `STDBY` is clear. In receive mode, the level is 1 (idle) with no carrier and 0 with a carrier, from the first step of receive mode, also before any edge. `ir_tick` in `core/src/ir.c` holds this rule. It uses `intc_clear_status_only` and `intc_set_status_only`, which change only the level. A change of mode latches no request in `HOLD`, because it is not an edge of the signal. Each edge latches a request (`apply_rx_level`), and only an acknowledge from software clears it.
 
-Two properties of the level make this rule necessary:
+Two receive routines of the trading-card app read this level immediately after they set receive mode, and each one needs the idle level there:
 
-- **The level from the last edge of a receive period stays after that period ends.** `apply_rx_level` writes the level only on an edge, and only while receive mode is active. Thus that value stays for the full life of the instance, and the next receive period starts with it.
-- **The value at reset is 0, and a real app needs that same value at the start of each receive period.** The trading-card app trades from a level of 0 and rejects a level of 1.
+- **The scan of IR from other devices** (for example a TV remote) sets receive mode, waits approximately 50 ms, and then needs the line idle for a timeout before it listens for a signal (see "The scan of IR from other devices" in `docs/app-notes.md`). With a level of 0 at the start, the scan ends immediately with a miss. With the idle level, it listens for approximately 9.5 seconds and then ends with a miss, with no IR in the room.
+- **The receive side of a card trade** reads the level within 1 ms. A two-instance measurement with `tools/ir_probe.c` gives the difference. With the idle level from the first step, a trade completes: the relay carries 13400 edges in one direction and 408 in the other, and the app writes 65 bytes to block 1 of both cards. With a level of 0 for the first 1 ms or 10 ms of receive mode and the idle level after it, the same trade writes nothing. A request that the change to idle latches does not change either result.
 
-A two-instance measurement gives the difference. A trade that completes relays 13400 edges in one direction and 408 in the other, and it writes 65 bytes to block 1 of both cards. A trade that starts from a level of 1 relays 13060 and 398 edges, and it writes nothing.
-
-This rule changes nothing for a first transfer after a reset, because the level is already 0 there. A single-transfer `ir_probe` run gives the same edge counts, the same quantization percentages, and the same 65 changed bytes with the rule and without it.
+These are results of real apps in this emulator. No test on real hardware measures the level at the start of receive mode. The rule is the simplest rule that both routines accept, and it agrees with an IR receiver that gives its idle output with no carrier.
 
 ### Sources for the register layout
 
