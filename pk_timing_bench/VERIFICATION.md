@@ -625,7 +625,7 @@ Probes 5B to 66, in the build of four blocks, on the same unit, on 2026-12-30. T
 | 5F (BIOS ROM reads with 0 and `0x10`) | `5F010000 00000000 00000191 00000191` | `5F010000 00000000 00000191 00000191` |
 | 60 (`MOV`, `SWI`, undefined instruction) | `60010000 000000FB 00000385 000003B7` | `60010000 000000FB 00000385 000003B7` |
 | 61 (data abort, `LDR` of WRAM) | `61010000 0000044D 0000015F 00000000` | `61010000 000003E9 0000015F 00000000` |
-| 62 (the reads of probe 50, the watchdog stopped) | | `62010000 049143D3 6A826F82 73824081` |
+| 62 (the reads of probe 50, the watchdog stopped), in sequence | first `62010000 049143D3 6A826F82 73824081` for a few runs, then one trap `62020000 08000080 60000010 00000260`, then `62010000 04114353 6A026F02 73024001` in each later run | `62010000 049143D3 6A826F82 73824081` |
 | 63 (`LDM` with the base in the list, with an abort) | | `63050000 11111111 22222222 EEEEEEEE` |
 | 64 (`LDR` with writeback, with an abort) | | `64050000 00000000 EEEEEEEE 00000000` |
 | 65 (Thumb `LDMIA` with an abort) | | `65050000 00000000 46C046C0 EEEEEEEE` |
@@ -637,6 +637,11 @@ What probes 5B to 5F show:
 - **Bit 4 adds 1 cycle to each halfword of an access to the flash.** A Thumb fetch from FLASH1 takes 2 cycles in place of 1 (probe 5D), and 100 word reads of FLASH2 take 100 ticks more, 2 cycles for each read, the same as FLASH1 in probe 42 (probe 5E). A read of BIOS ROM does not change (probe 5F).
 - **Bit 5 does not change a Thumb fetch from WRAM.** Probe 5D gives `0x197` with bit 5, the same as with 0 in probe 5E. Bit 5 adds 1 cycle to an ARM fetch from WRAM (probe 3F).
 - **Probe 5C gave three other results, which do not repeat in normal runs.** One run gave `0x13AE` for the loop in WRAM, approximately 4630 ticks more. Runs after rapid presses of DOWN gave row 4 = `00000008`, one trap `05` (`5C050000 00FFFF8C 60000010 00000000`), and one stop of the device. A trap ends the probe before it writes the old `CLK_MODE` and `F_WAIT1` back, thus the next run starts at `CLK_MODE 8`. These results do not give the mechanism of the data abort or of the long loop.
+
+What probe 62 shows:
+
+- **The value of bit 7 with bit 3 is a state that stays from one run to the next.** The first runs give bit 7 = 1 and bit 5 = 0 in the low byte of each halfword, the rule of probe 58. After one trap `02`, each run gives bit 7 = 0 and bit 5 = 0, the value of probe 50 (with the block count `04` of this build). The word at + 0 is then the data of the app.
+- **The watchdog interrupt is not necessary for the trap or for bit 7 = 0.** Timer1 is stopped in this probe, and its source stays unmasked. Probes 58 to 5A, with each source masked, gave neither result in 18 runs. These results do not show if the unmasked source is necessary, or which event changes the state.
 
 What probes 60 and 61 show:
 
