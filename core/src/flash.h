@@ -114,14 +114,17 @@ typedef struct flash {
 /* Bit 5 of F_WAIT2 adds 1 cycle to each access to WRAM, and to each data read of FLASH_CTRL. Real
    hardware gives 2 cycles in place of 1 for a read of WRAM and of F_BANK_VAL (screen 29 of
    pk_timing_bench, probe 26), for a write to WRAM (probe 3E), and for an ARM fetch from WRAM
-   (probe 3F). A fetch from FLASH1 does not change (probe 26). The kernel writes 0x21 before it
+   (probe 3F). A Thumb fetch from WRAM (probe 5D) and a fetch from FLASH1 (probe 26) do not change. The kernel writes 0x21 before it
    programs a frame of card data. See bus_add_wait in memory.c. */
 #define FLASH_WAIT2_ADD_WAIT 0x20u
 
-/* Bit 4 of F_WAIT2 adds 2 cycles to each ARM fetch from FLASH1 and to each data read of FLASH1. An
-   access to WRAM does not change (screen 29 of pk_timing_bench, probes 40 to 42). The kernel writes
-   0x10 for the fast clock modes. See bus_flash1_wait in memory.c. */
-#define FLASH_WAIT2_FLASH1_WAIT 0x10u
+/* Bit 4 of F_WAIT2 adds 1 cycle to each halfword of an access to the flash. Real hardware gives 2
+   more cycles for an ARM fetch from FLASH1 and for a word read of FLASH1 or FLASH2, and 1 more cycle
+   for a Thumb fetch from FLASH1 (screen 29 of pk_timing_bench, probes 40 to 42, 5D, and 5E). At
+   CLK_MODE 8, the ticks of Timer0 are the same (probes 5B and 5C). An access to WRAM and a read of
+   BIOS ROM do not change (probes 40 to 42 and 5F). The kernel writes 0x10 for the fast clock modes.
+   See bus_flash_wait in memory.c. */
+#define FLASH_WAIT2_FLASH_WAIT 0x10u
 
 /* Bits 1 and 6 of F_WAIT2 each add 1 cycle to each ARM fetch from WRAM (probes 43 and 45). With
    either bit set, a read of flash does not give the data (probes 46 and 48), and this emulator does

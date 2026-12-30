@@ -614,15 +614,15 @@ What probes 40 to 48 show:
 - **Bits 1 and 6 add 1 cycle to each ARM fetch from WRAM.** Probes 43 and 45 give `0x324` ticks in place of `0x193` for 100 loops of 8 fetches. Bit 3 does not change the time (probe 44). These probes do not access WRAM data.
 - **With bit 1, 3, or 6 set, a read of flash does not give the data.** Bit 1 gives `FFFFFFFF`, bit 3 gives `84932291` in each of three runs, and bit 6 gives `0000FFFF`, in place of `84332211`. The read after the write of 0 gives the data. Each probe reads one word, thus these results do not give a rule for each address. `FFFFFFFF` is an ARM instruction with the condition NV, which the CPU does not execute. Thus with bit 1, code in flash, and the trap handler in flash, do not continue.
 
-Probes 5B to 66, in the build of four blocks. The emulator column is a run of `tools/bench_probe.c` on 2026-12-30. No real-hardware run yet.
+Probes 5B to 66, in the build of four blocks, on the same unit, on 2026-12-30. The emulator column is a run of `tools/bench_probe.c` on the same date, before the correction of the rules of bits 4 and 5 below. With that correction, this emulator gives `5D010000 00000197 0000032D 00000197` and `5E010000 00000197 00000191 000001F5`, the values of real hardware to 1 tick. An empty cell is a probe with no real-hardware run yet.
 
 | probe | real hardware | this emulator |
 |---|---|---|
-| 5B (`CLK_MODE` 8, `F_WAIT2 = 0x10`: FLASH1 loop, WRAM loop, old mode) | | `5B010000 00000640 0000019C 00000007` |
-| 5C (the same, `F_WAIT2 = 0`) | | `5C010000 00000321 00000197 00000007` |
-| 5D (Thumb: FLASH1 with 0 and `0x10`, WRAM with `0x20`) | | `5D010000 00000197 0000019C 00000328` |
-| 5E (Thumb WRAM with 0, FLASH2 reads with 0 and `0x10`) | | `5E010000 00000197 00000191 00000191` |
-| 5F (BIOS ROM reads with 0 and `0x10`) | | `5F010000 00000000 00000191 00000191` |
+| 5B (`CLK_MODE` 8, `F_WAIT2 = 0x10`: FLASH1 loop, WRAM loop, old mode) | `5B010000 0000063F 0000019C 00000007` | `5B010000 00000640 0000019C 00000007` |
+| 5C (the same, `F_WAIT2 = 0`), most runs | `5C010000 00000320` or `00000321`, `00000197 00000007` | `5C010000 00000321 00000197 00000007` |
+| 5D (Thumb: FLASH1 with 0 and `0x10`, WRAM with `0x20`) | `5D010000 00000197 0000032C 00000197` | `5D010000 00000197 0000019C 00000328` |
+| 5E (Thumb WRAM with 0, FLASH2 reads with 0 and `0x10`) | `5E010000 00000197 00000191 000001F5` | `5E010000 00000197 00000191 00000191` |
+| 5F (BIOS ROM reads with 0 and `0x10`) | `5F010000 00000000 00000191 00000191` | `5F010000 00000000 00000191 00000191` |
 | 60 (`MOV`, `SWI`, undefined instruction) | | `60010000 000000FB 00000385 000003B7` |
 | 61 (data abort, `LDR` of WRAM) | | `61010000 000003E9 0000015F 00000000` |
 | 62 (the reads of probe 50, the watchdog stopped) | | `62010000 049143D3 6A826F82 73824081` |
@@ -630,6 +630,13 @@ Probes 5B to 66, in the build of four blocks. The emulator column is a run of `t
 | 64 (`LDR` with writeback, with an abort) | | `64050000 00000000 EEEEEEEE 00000000` |
 | 65 (Thumb `LDMIA` with an abort) | | `65050000 00000000 46C046C0 EEEEEEEE` |
 | 66 (Thumb `POP` with an abort) | | `66050000 00000000 46C046C0 EEEEEEEE` |
+
+What probes 5B to 5F show:
+
+- **At `CLK_MODE 8` with `F_WAIT1 = 0x10`, each loop takes the same Timer0 ticks as at `CLK_MODE 7`.** The loop of four `MOV`s in FLASH1 gives `0x63F` with bit 4 and `0x320` or `0x321` without it, the same as probe 40, and the loop in WRAM gives `0x197` to `0x19C`. Flash gives the data with `F_WAIT2 = 0` at that clock. These probes do not show if Timer0 counts at the clock of the CPU.
+- **Bit 4 adds 1 cycle to each halfword of an access to the flash.** A Thumb fetch from FLASH1 takes 2 cycles in place of 1 (probe 5D), and 100 word reads of FLASH2 take 100 ticks more, 2 cycles for each read, the same as FLASH1 in probe 42 (probe 5E). A read of BIOS ROM does not change (probe 5F).
+- **Bit 5 does not change a Thumb fetch from WRAM.** Probe 5D gives `0x197` with bit 5, the same as with 0 in probe 5E. Bit 5 adds 1 cycle to an ARM fetch from WRAM (probe 3F).
+- **Probe 5C gave three other results, which do not repeat in normal runs.** One run gave `0x13AE` for the loop in WRAM, approximately 4630 ticks more. Runs after rapid presses of DOWN gave row 4 = `00000008`, one trap `05` (`5C050000 00FFFF8C 60000010 00000000`), and one stop of the device. A trap ends the probe before it writes the old `CLK_MODE` and `F_WAIT1` back, thus the next run starts at `CLK_MODE 8`. These results do not give the mechanism of the data abort or of the long loop.
 
 The build of four blocks changes some values of the earlier probes in this emulator. Rows 2 and 4 of probe 13 are `0x2000` lower. `F_BANK_FLG` in probe 23 is `0x1E`, and `F_BANK_VAL` in probe 24 is `F0123FFF`. The first word of the app, in probes 4F, 50, 53, and 58 to 5A, has the block count `04` in place of `03`. Each other probe and each mode of screen 13 gives the same values as the build of three blocks, except mode 9, which gives either result of the time of the release.
 

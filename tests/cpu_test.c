@@ -3581,9 +3581,10 @@ static uint32_t wait2_added_cycles(psemu_t *ps, uint32_t r15, uint32_t r0, uint3
     return slow - fast;
 }
 
-static void test_f_wait2_bit_4_slows_flash1(void) {
-    /* Bit 4 of F_WAIT2 adds 2 cycles to an ARM fetch from FLASH1 and to a data read of FLASH1. A fetch
-       from WRAM and a read of WRAM do not change (screen 29, probes 40 to 42). */
+static void test_f_wait2_bit_4_slows_flash(void) {
+    /* Bit 4 of F_WAIT2 adds 2 cycles to an ARM fetch from FLASH1 and to a word read of FLASH1 or
+       FLASH2. A fetch from WRAM, a read of WRAM, and a read of BIOS ROM do not change (screen 29,
+       probes 40 to 42, 5E, and 5F). */
     psemu_t *ps = make_cpu_with_one_block_app();
     psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2000, 0xE1A00000u); /* MOV r0, r0 */
     psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2004, 0xE1A00000u);
@@ -3591,9 +3592,24 @@ static void test_f_wait2_bit_4_slows_flash1(void) {
     put32(ps, 0x40, 0xE5901000u); /* LDR r1, [r0] */
     put32(ps, 0x44, 0xE5901000u);
     assert(wait2_added_cycles(ps, 0x40u, PSEMU_FLASH1_BASE + 0x100u, 0x10u) == 2u);
+    assert(wait2_added_cycles(ps, 0x40u, PSEMU_FLASH2_BASE + 0x100u, 0x10u) == 2u);
+    assert(wait2_added_cycles(ps, 0x40u, PSEMU_BIOS_BASE + 0x100u, 0x10u) == 0u);
     assert(wait2_added_cycles(ps, 0x40u, 0x200u, 0x10u) == 0u);
     psemu_destroy(ps);
-    printf("test_f_wait2_bit_4_slows_flash1 OK\n");
+    printf("test_f_wait2_bit_4_slows_flash OK\n");
+}
+
+static void test_f_wait2_thumb_fetches(void) {
+    /* Bit 4 of F_WAIT2 adds 1 cycle to a Thumb fetch from FLASH1. Bit 5 does not change a Thumb fetch
+       from WRAM (screen 29, probe 5D). */
+    psemu_t *ps = make_cpu_with_one_block_app();
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2000, 0x46C046C0u); /* MOV r8, r8 */
+    put32(ps, 0x40, 0x46C046C0u);
+    ps->cpu.cpsr |= CPSR_T;
+    assert(wait2_added_cycles(ps, PSEMU_FLASH1_BASE, 0u, 0x10u) == 1u);
+    assert(wait2_added_cycles(ps, 0x40u, 0u, 0x20u) == 0u);
+    psemu_destroy(ps);
+    printf("test_f_wait2_thumb_fetches OK\n");
 }
 
 static void test_f_wait2_bits_1_and_6_slow_wram_fetches(void) {
@@ -3773,7 +3789,8 @@ int main(void) {
     test_aborted_ldm_writes_the_base();
     test_thumb_bx_to_arm_keeps_bit_1();
     test_f_wait2_bit_5_slows_wram();
-    test_f_wait2_bit_4_slows_flash1();
+    test_f_wait2_bit_4_slows_flash();
+    test_f_wait2_thumb_fetches();
     test_f_wait2_bits_1_and_6_slow_wram_fetches();
     test_f_wait2_bit_1_reads_ones();
     test_f_wait2_bit_3_forces_bits_7_and_5();
