@@ -244,11 +244,17 @@ On real hardware, with no IR source near the unit:
 
 This emulator gives the idle `STATUS` bit at the first sample in each run, which agrees with the most usual result of mode 20. It does not model the settle of the first run, the transient of mode 21, or `IRDA_DATA` = 0 in standby and receive mode.
 
-**Mode 22, the instructions after an interrupt request.** Row 1 is the Timer1 count at the start of the sequence, row 2 is the number of `ADD`s before the entry of the handler, row 3 is the Timer1 count at the entry, and row 4 is the period. No real-hardware run yet.
+**Mode 22, the instructions after an interrupt request.** Row 1 is the Timer1 count at the start of the sequence, row 2 is the number of `ADD`s before the entry of the handler, row 3 is the Timer1 count at the entry, and row 4 is the period.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
+| Real hardware, approximately half of the runs | `0x0000000B` | `0x00000017` | `0x00000009` | `0x00000010` | 2026-12-30 |
+| Real hardware, the other runs | `0x0000000A` | `0x00000016` | `0x00000009` | `0x00000010` | 2026-12-30 |
 | This emulator | `0x00000009` | `0x00000015` | `0x00000008` | `0x00000010` | 2026-12-30 |
+
+- **The phase of the /2 prescaler against the code changes from one run to the next.** Row 1 is 10 or 11 on real hardware, with approximately the same number of runs for each value.
+- **The number of `ADD`s follows row 1 one for one.** Row 2 minus row 1 is 12 in each result, on real hardware and in this emulator. The two results agree with one fixed response delay and a phase of the prescaler that is 1 cycle different between them.
+- **This emulator advances each timer after each full instruction.** The instruction that enables Timer1 thus counts all of its cycles after the enable, and an `LDR` of the count gives the value at the start of the instruction, before its fetch. Each of these offsets is 1 to 4 cycles, the same size as the differences of rows 1 to 3. Thus this mode does not give a new value of `INT_RESPONSE_DELAY_CYCLES`. Row 1 shows that real hardware starts Timer1 2 to 4 cycles later against the code than this emulator does.
 
 **Mode 17, the FIQ without the kernel.** Rows 1 and 2 are the Timer2 count at the entry of the handler and before the disable, with the handler in the FIQ slot and in FLASH1. Rows 3 and 4 are the same, with the handler in WRAM.
 
@@ -698,4 +704,5 @@ What these values show:
 - **Bit 6 of `F_WAIT2` changes a read of flash on real hardware, and it has no effect on a read here** (probes 48, 4D to 4F, 51, 53, and 54).
 - **With bit 3, this emulator always gives the rule of probe 58.** On real hardware, with the watchdog of the probes unmasked, a read with bit 3 gave a different value at the start of the app, and approximately half of those runs stop with an undefined instruction (probes 4C and 50). No result gives that mechanism, thus this emulator does not model it.
 - **The rearm of mode 14 of screen 13 adds 47 Timer2 ticks to each period here, against 49 to 50 on real hardware.** The response of the CPU to an interrupt is a fit to modes 17 to 19 and screen 7, and it gives the entry of mode 14 (rows 3 and 4) in the range of real hardware.
+- **This emulator advances each timer after each full instruction, and not at the cycle of each access.** A read of a timer count gives the value at the start of the instruction, and the instruction that enables a timer counts all of its cycles after the enable. Mode 22 of screen 13 gives a count at the start of its sequence 1 or 2 ticks higher on real hardware than here.
 - The remaining differences are 1 tick or less, which is inside the run-to-run jitter of the hardware itself.
