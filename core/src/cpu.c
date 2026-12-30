@@ -380,10 +380,11 @@ static uint32_t step_instruction(arm7tdmi_t *cpu) {
         /* A data abort. The instruction handler returned at the aborted read, before it wrote a
            register. On real hardware, the return address is the address of the instruction + 8, in
            the ARM state and in the Thumb state, and the destination register keeps its value
-           (screen 29, probes 11, 13, and 35). */
+           (screen 29, probes 11, 13, and 35). The entry takes DABT_ENTRY_EXTRA_CYCLES (cpu.h) more
+           than its 2 fetches (probe 61). */
         cpu->bus->access_abort = 0;
         arm_enter_exception(cpu, ARM_MODE_ABT, ARM_DABT_VECTOR, pc + 8u);
-        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_DABT_VECTOR, 0));
+        arm7tdmi_add_cycles(cpu, 2u * psemu_region_fetch_cycles(cpu->bus, ARM_DABT_VECTOR, 0) + DABT_ENTRY_EXTRA_CYCLES);
     }
     return cpu->bus->pending_cycles;
 }

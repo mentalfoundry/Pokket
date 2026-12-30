@@ -101,6 +101,15 @@ typedef struct {
 #define INT_RESPONSE_DELAY_CYCLES 6u
 #define INT_ENTRY_EXTRA_CYCLES 2u
 
+/* A data abort takes this number of cycles more than the cycles of its fetch and of its aborted
+   access, and an entry of 2 fetches. On real hardware, 100 LDRs from code in WRAM of the first word
+   after the app, each with a data abort, take 100 Timer0 ticks at /2 more than this emulator without
+   this value (screen 29 of pk_timing_bench, probe 61). The probe does not divide the 2 cycles between
+   the internal cycle of the LDR and the entry. No test covers the abort of a different instruction,
+   and this emulator uses the same value for each data abort. An SWI and an undefined instruction take
+   no extra cycle (probe 60). See step_instruction in cpu.c. */
+#define DABT_ENTRY_EXTRA_CYCLES 2u
+
 typedef struct {
     uint32_t value;
     int carry;

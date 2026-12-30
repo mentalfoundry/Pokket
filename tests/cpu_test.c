@@ -3379,7 +3379,9 @@ static void test_flash1_access_after_the_app_aborts(void) {
     ps->cpu.r[0] = PSEMU_FLASH1_BASE + 0x2002;
     ps->cpu.r[1] = 0x628;
     ps->cpu.r[15] = 0x40;
-    arm7tdmi_step(&ps->cpu);
+    /* 1 cycle for the fetch from WRAM, 2 for the read of FLASH1, and 2 for the refill from the vector
+       in WRAM, then DABT_ENTRY_EXTRA_CYCLES (probe 61). */
+    assert(arm7tdmi_step(&ps->cpu) == 5u + DABT_ENTRY_EXTRA_CYCLES);
     assert(ps->cpu.r[15] == ARM_DABT_VECTOR);
     assert(ps->cpu.r[14] == 0x40u + 8u);
     assert((ps->cpu.cpsr & CPSR_MODE_MASK) == ARM_MODE_ABT);
