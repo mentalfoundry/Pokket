@@ -224,6 +224,13 @@ From the build of modes 16 and 17, bits 24 to 31 of row 4 are the RTC line befor
 
 On real hardware, the stop lasts 4 seconds of RTC time, thus at least three rising edges of the RTC line occur during it. At the first IRQ after the wake, the hold register has ACTION (`0001`) and bit 7 (`0080`, which each mode gives), and no RTC request. The callback acknowledges only the buttons, and the RTC is masked, thus no operation clears the request. Thus a rising edge during a stop does not set the RTC request. With modes 13 and 15: during a stop, a rising edge with the RTC unmasked ends the stop, and it does not set the request. This emulator gives the same row 3. Row 2 and row 4 change with the time that ACTION stays down.
 
+**Modes 20 and 21, the IR line at the start of receive mode.** Each sample holds the `STATUS` bit 12 (high half) and `IRDA_DATA` bit 0 (low half). Row 1 is in the old mode, row 2 is the first sample after the write of `IRDA_MODE`, row 3 is the ticks at /32 to the first idle `IRDA_DATA` (high) and `STATUS` bit (low), and row 4 is the number of changes of each in 200 ms. No real-hardware run yet.
+
+| Source | Mode | Row 1 | Row 2 | Row 3 | Row 4 | Date |
+|---|---|---|---|---|---|---|
+| This emulator | 20 (`0x00`) | `0x00000001` | `0x00010001` | `0x00020002` | `0x00000000` | 2026-12-30 |
+| This emulator | 21 (`0x0C`) | `0x00000001` | `0x00010001` | `0x00020002` | `0x00000000` | 2026-12-30 |
+
 **Mode 17, the FIQ without the kernel.** Rows 1 and 2 are the Timer2 count at the entry of the handler and before the disable, with the handler in the FIQ slot and in FLASH1. Rows 3 and 4 are the same, with the handler in WRAM.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |

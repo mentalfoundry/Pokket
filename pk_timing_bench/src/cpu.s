@@ -1700,6 +1700,8 @@ draw_stop_rows:
 @  17  stop_test_fiq_direct the rearm of mode 14, with a handler in the FIQ slot of the vector table
 @  18  stop_test_fiq_branch the handler of mode 17 in WRAM, with a B at the FIQ vector and with its LDR PC
 @  19  stop_test_irq_direct the same as mode 17, with Timer1 and a handler in the IRQ slot
+@  20  stop_test_ir_start_00 the IR line at the start of receive mode, IRDA_MODE = 0x00
+@  21  stop_test_ir_start_0c the same, IRDA_MODE = 0x0C
 @ -> r1 = 1 if this function used a press, and 0 if not. Keeps r0 and r4 to r11.
     .global stop_buttons
 stop_buttons:
@@ -1757,6 +1759,8 @@ stop_modes:
     .word stop_test_fiq_direct  @ 17
     .word stop_test_fiq_branch  @ 18
     .word stop_test_irq_direct  @ 19
+    .word stop_test_ir_start_00 @ 20
+    .word stop_test_ir_start_0c @ 21
 
 @ The masked mode of screen 13. It is the same as stop_test_phased, but Timer1 stays masked. Only
 @ ACTION is unmasked, for the wake, and its handler acknowledges only the buttons. Thus each Timer1
@@ -1816,6 +1820,8 @@ stop_rows:
     .word WRAM_STOP_M10
     .word WRAM_STOP_M11
     .word WRAM_STOP_M12
+    .word WRAM_STOP_M13
+    .word WRAM_STOP_M13
     .word WRAM_STOP_M13
     .word WRAM_STOP_M13
     .word WRAM_STOP_M13
@@ -4820,6 +4826,106 @@ irq_direct_code:
 4:  .word WRAM_FIQ_COUNTS
 5:  .word WRAM_REARM2_COUNTER
 irq_direct_code_end:
+
+@ ---------------------------------------------------------------------------------------------
+@ Modes 20 and 21 of screen 13 (14 and 15). The IR line at the start of receive mode. The mode masks
+@ each interrupt source, reads the line, writes IRDA_MODE = 0x00 (mode 20, receive with the filter,
+@ the same as the scan of the trading-card app) or 0x0C (mode 21, receive with no filter and no
+@ carrier, the same as its trade), and then samples the line for IR_START_WINDOW Timer0 ticks at /32
+@ (200 ms). Each sample holds STATUS bit 12 in bit 16, and IRDA_DATA bit 0 in bit 0. 1 is idle:
+@   Row 1: the sample in the old mode, before the write.
+@   Row 2: the first sample after the write.
+@   Row 3: the ticks to the first idle IRDA_DATA (bits 16 to 31) and to the first idle STATUS bit
+@          (bits 0 to 15), FFFF if none in the window.
+@   Row 4: the number of changes of IRDA_DATA (bits 16 to 31) and of the STATUS bit (bits 0 to 15).
+@ The mode then writes the old IRDA_MODE back.
+stop_test_ir_start_00:
+    push {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    mov r8, #0x00
+    b stop_test_ir_start
+stop_test_ir_start_0c:
+    push {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    mov r8, #0x0C
+stop_test_ir_start:
+    ldr r9, =WRAM_STOP_M13
+    ldr r0, =INTC_MASK                  @ no interrupt during the measurement
+    mvn r1, #0
+    str r1, [r0]
+    ldr r4, =INTC_BASE
+    ldr r5, =IRDA_BASE
+    ldr r0, =TIMER0_BASE                @ keep Timer0, then run it at /32
+    ldr r10, [r0]
+    ldr r11, [r0, #8]
+    mov r1, #0
+    str r1, [r0, #8]
+    ldr r1, =0xFFFF
+    str r1, [r0]
+    mov r1, #TIMER0_CTRL_DIV32
+    str r1, [r0, #8]
+    ldr r6, [r5]                        @ the old IRDA_MODE
+    bl ir_line_sample
+    str r0, [r9]                        @ row 1
+    ldr r12, =TIMER0_BASE
+    ldr r7, [r12, #4]                   @ the count at the write
+    str r8, [r5]                        @ receive mode
+    bl ir_line_sample
+    str r0, [r9, #4]                    @ row 2
+    mov r1, r0                          @ the sample before
+    mvn r8, #0                          @ no idle sample yet
+    mov r3, #0                          @ no change yet
+1:  bl ir_line_sample
+    ldr r2, [r12, #4]
+    sub r2, r7, r2                      @ Timer0 counts down
+    mov r2, r2, lsl #16
+    mov r2, r2, lsr #16                 @ the ticks since the write
+    eor lr, r0, r1                      @ the bits that changed
+    tst lr, #0x10000
+    addne r3, r3, #1                    @ a change of the STATUS bit
+    tst lr, #1
+    addne r3, r3, #0x10000              @ a change of IRDA_DATA
+    tst r0, #0x10000
+    beq 2f
+    mov lr, r8, lsl #16
+    mov lr, lr, lsr #16
+    add lr, lr, #1
+    cmp lr, #0x10000                    @ no idle STATUS bit before this sample
+    moveq r8, r8, lsr #16
+    moveq r8, r8, lsl #16
+    orreq r8, r8, r2
+2:  tst r0, #1
+    beq 3f
+    mov lr, r8, lsr #16
+    add lr, lr, #1
+    cmp lr, #0x10000                    @ no idle IRDA_DATA before this sample
+    moveq r8, r8, lsl #16
+    moveq r8, r8, lsr #16
+    orreq r8, r8, r2, lsl #16
+3:  mov r1, r0
+    ldr lr, =IR_START_WINDOW
+    cmp r2, lr
+    blo 1b
+    str r8, [r9, #8]                    @ row 3
+    str r3, [r9, #12]                   @ row 4
+    str r6, [r5]                        @ the old IRDA_MODE
+    ldr r0, =TIMER0_BASE                @ write Timer0 back
+    mov r1, #0
+    str r1, [r0, #8]
+    str r10, [r0]
+    str r11, [r0, #8]
+    pop {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    bx lr
+
+@ r4 = INTC_BASE, r5 = IRDA_BASE -> r0 = STATUS bit 12 in bit 16, and IRDA_DATA bit 0 in bit 0. Uses
+@ r2.
+ir_line_sample:
+    ldr r0, [r4, #4]
+    and r0, r0, #0x1000
+    mov r0, r0, lsl #4
+    ldr r2, [r5, #4]
+    and r2, r2, #1
+    orr r0, r0, r2
+    bx lr
+    .ltorg
 
 @ The last 16 bytes of the app (see link.ld): the data of probe 34, and the Thumb code of probe 36,
 @ which runs into 0x02006000.

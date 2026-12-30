@@ -269,6 +269,8 @@ Each other screen here reports a number that it measured at startup. This screen
 | 17 (`11`) | `stop_test_fiq_direct` | Timer2 | the rearm of mode 14, with a handler in the FIQ slot of the vector table in place of the kernel. This mode does not stop the CPU. |
 | 18 (`12`) | `stop_test_fiq_branch` | Timer2 | the handler of mode 17 in WRAM, with a `B` at the FIQ vector, and with its usual `LDR PC`. This mode does not stop the CPU. |
 | 19 (`13`) | `stop_test_irq_direct` | Timer1 | the measurement of mode 17, with Timer1, its IRQ, and a handler in the IRQ slot. This mode does not stop the CPU. |
+| 20 (`14`) | `stop_test_ir_start_00` | none | the IR line at the start of receive mode, with `IRDA_MODE = 0x00`. This mode does not stop the CPU. |
+| 21 (`15`) | `stop_test_ir_start_0c` | none | the same, with `IRDA_MODE = 0x0C`. This mode does not stop the CPU. |
 
 **Mode 1, the masked mode.** Timer1 stays masked, and the handler acknowledges only the buttons. Thus a Timer1 request stays in the hold register of the interrupt controller, and the screen reads it. Each of the four rows is one sample, in the form `CH00NNNN`: `C` is the Timer1 control (`6` = /512 and enabled), `H` is the Timer1 bit of the hold register (`1` = a request), and `NNNN` is the Timer1 count. Row 1 is before the test changes Timer1, row 2 is immediately after the arm and an acknowledge, row 3 is immediately before the store, and row 4 is immediately after the wake. This emulator gives `0000035B`, `600003E7`, `600003DB`, and `61000222`. Row 4 shows a request, because Timer1 counts while ACTION stays down after the wake, the same as on real hardware.
 
@@ -354,6 +356,17 @@ An RTC wake gives a first interrupt with `0200` and no `0001` in the hold half, 
 **Mode 18 (`12`), the FIQ vector with no load.** This mode needs no button after the press of DOWN. The FIQ vector at `0x1C` is `LDR PC,[PC,#0x18]`, a load of the address in the FIQ slot. Rows 1 and 2 put a `B` to the handler at `0x1C` in place of that load, and the mode writes the old word back after the measurement. A `B` reaches only 32MB, thus it cannot reach FLASH1, and the handler is the copy in WRAM. Rows 3 and 4 are the same handler with the usual `LDR PC`, the same as rows 3 and 4 of mode 17. **Row 1 against row 3 is the cost of the load of the vector.** This emulator gives `000003F0`, `000003E9`, `000003EF`, and `000003E8`: 8 ticks to the entry with the `B`, and 9 with the `LDR PC`.
 
 **Mode 19 (`13`), the same with an IRQ.** This mode needs no button after the press of DOWN. It makes the measurement of mode 17 with Timer1 and its IRQ, and a handler in the IRQ slot (`0x38`). The handler saves r8 to r12 on the stack before it reads the count. Rows 1 and 2 are the handler in FLASH1, and rows 3 and 4 the copy in WRAM. Compare the difference between real hardware and this emulator with the difference of mode 17. The same difference points to a cost of each interrupt entry, and a different one to a cost of the FIQ. This emulator gives `000003E9`, `000003E0`, `000003EC`, and `000003E5`.
+
+**Modes 20 and 21 (`14` and `15`), the IR line at the start of receive mode.** **Keep the device away from IR remotes and other IR sources, then press DOWN.** The mode masks each interrupt source, takes a sample of the line, and writes `IRDA_MODE`: `0x00` in mode 20, which is receive with the glitch filter, and `0x0C` in mode 21, which is receive with no filter and no carrier generator. It then takes samples of the line for 200 ms, and it writes the old `IRDA_MODE` back. Each sample holds bit 12 of the INTC `STATUS` register (the `INT_IRDA` level) in the high half, and bit 0 of `IRDA_DATA` in the low half. 1 is idle, and 0 is a carrier.
+
+| row | meaning |
+|---|---|
+| 1 | the sample in the old mode, before the write |
+| 2 | the first sample after the write |
+| 3 | the Timer0 ticks at /32 (8 us each) from the write to the first idle `IRDA_DATA` (the first 4 digits) and to the first idle `STATUS` bit (the last 4 digits). `FFFF` if none in the 200 ms |
+| 4 | the number of changes of `IRDA_DATA` (the first 4 digits) and of the `STATUS` bit (the last 4 digits) in the 200 ms |
+
+This emulator gives `00000001`, `00010001`, `00020002`, and `00000000` in both modes: the `STATUS` bit is idle from the first sample. A model that gives the bit only at an edge gives `00000001`, `00000001`, `0002FFFF`, and `00000000`.
 
 **Mode 5, the hold bit of a held button.** This mode does not write `CLK control`. **Press DOWN, and keep it down for approximately 2 seconds, then release it.** That press starts the mode, and the mode reads the interrupt controller while DOWN is still down. It masks each source, thus no interrupt occurs. Each row is the hold register (the high 4 digits) and the status register (the low 4 digits). DOWN is `0008` in each register.
 

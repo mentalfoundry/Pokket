@@ -393,7 +393,7 @@
 @ The selected mode of screen 13 (0 to STOP_MODE_COUNT - 1). Up selects the next mode, and Down
 @ runs it. See stop_buttons in cpu.s.
 .equ WRAM_STOP_MODE,         0x694
-.equ STOP_MODE_COUNT,        20
+.equ STOP_MODE_COUNT,        22
 @ 4 words: the four rows of mode 1, the masked mode. See stop_test_masked in cpu.s.
 .equ WRAM_STOP_MASKED,       0x698
 @ 4 words each: the four rows of modes 2, 3, and 4. See stop_test_instr and stop_test_capture.
@@ -428,6 +428,9 @@
 @ 2 words: the Timer2 count at the entry of the FIQ handler of mode 17, and before its disable.
 @ The stack does not go below 0x764 (see WRAM_STOP_M7).
 .equ WRAM_FIQ_COUNTS,        0x750
+@ The window of modes 20 and 21 of screen 13: 25000 Timer0 ticks at /32, which is 200 ms at
+@ CLK_MODE 7. See stop_test_ir_start in cpu.s.
+.equ IR_START_WINDOW,        25000
 @ The page that probe 57 shows next. See probe_scan_show in cpu.s.
 .equ WRAM_SCAN_PAGE,         0x758
 @ Probes 53 to 56: the scan code runs from the COM capture table, and the results go to the
