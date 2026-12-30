@@ -3527,7 +3527,72 @@ static void test_aborted_ldm_writes_the_base(void) {
     assert(ps->cpu.r[6] == 0x11111111u);
     assert(ps->cpu.r[10] == 0xEEEEEEEEu);
     psemu_destroy(ps);
+
+    /* LDMIA r5!,{r5-r9}, with the base first in the list. The base gets the writeback value, and not
+       the word that the LDM loaded to it (probe 63). */
+    ps = make_cpu_with_one_block_app();
+    enter_user_mode(ps);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x3FF0, 0x11111111u);
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x3FF4, 0x22222222u);
+    put32(ps, 0x40, 0xE8B503E0u); /* LDMIA r5!, {r5-r9} */
+    ps->cpu.r[5] = PSEMU_FLASH1_BASE + 0x1FF0;
+    ps->cpu.r[9] = 0xEEEEEEEEu;
+    ps->cpu.r[15] = 0x40;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[15] == ARM_DABT_VECTOR);
+    arm_set_mode(&ps->cpu, ARM_MODE_USR);
+    assert(ps->cpu.r[5] == PSEMU_FLASH1_BASE + 0x1FF0u + 0x14u);
+    assert(ps->cpu.r[6] == 0x22222222u);
+    assert(ps->cpu.r[9] == 0xEEEEEEEEu);
+    psemu_destroy(ps);
     printf("test_aborted_ldm_writes_the_base OK\n");
+}
+
+static void test_aborted_ldr_writes_the_base(void) {
+    /* LDR r6,[r5],#4 with r5 = the first word after the app. The writeback writes the base + 4, and
+       the aborted load does not write r6 (screen 29, probe 64). */
+    psemu_t *ps = make_cpu_with_one_block_app();
+    enter_user_mode(ps);
+    put32(ps, 0x40, 0xE4956004u); /* LDR r6, [r5], #4 */
+    ps->cpu.r[5] = PSEMU_FLASH1_BASE + 0x2000;
+    ps->cpu.r[6] = 0xEEEEEEEEu;
+    ps->cpu.r[15] = 0x40;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[15] == ARM_DABT_VECTOR);
+    arm_set_mode(&ps->cpu, ARM_MODE_USR);
+    assert(ps->cpu.r[5] == PSEMU_FLASH1_BASE + 0x2004u);
+    assert(ps->cpu.r[6] == 0xEEEEEEEEu);
+    psemu_destroy(ps);
+    printf("test_aborted_ldr_writes_the_base OK\n");
+}
+
+static void test_aborted_thumb_ldmia_and_pop_write_the_base(void) {
+    /* A Thumb LDMIA r4!,{r0-r2} and a POP {r0-r2} from 8 bytes before the end of the app. The base and
+       SP move by 0xC, the load before the abort writes r1, and the aborted load does not write r2
+       (screen 29, probes 65 and 66). */
+    const uint16_t instrs[2] = {0xCC07u, 0xBC07u}; /* LDMIA r4!, {r0-r2}; POP {r0-r2} */
+    const int bases[2] = {4, 13};
+    int k;
+    for (k = 0; k < 2; k++) {
+        psemu_t *ps = make_cpu_with_one_block_app();
+        enter_user_mode(ps);
+        ps->cpu.cpsr |= CPSR_T;
+        psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x3FF8, 0x11111111u);
+        psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x3FFC, 0x22222222u);
+        put16(ps, 0x40, instrs[k]);
+        ps->cpu.r[bases[k]] = PSEMU_FLASH1_BASE + 0x1FF8;
+        ps->cpu.r[2] = 0xEEEEEEEEu;
+        ps->cpu.r[15] = 0x40;
+        arm7tdmi_step(&ps->cpu);
+        assert(ps->cpu.r[15] == ARM_DABT_VECTOR);
+        arm_set_mode(&ps->cpu, ARM_MODE_USR);
+        assert(ps->cpu.r[bases[k]] == PSEMU_FLASH1_BASE + 0x1FF8u + 0xCu);
+        assert(ps->cpu.r[0] == 0x11111111u);
+        assert(ps->cpu.r[1] == 0x22222222u);
+        assert(ps->cpu.r[2] == 0xEEEEEEEEu);
+        psemu_destroy(ps);
+    }
+    printf("test_aborted_thumb_ldmia_and_pop_write_the_base OK\n");
 }
 
 static void test_thumb_bx_to_arm_keeps_bit_1(void) {
@@ -3789,6 +3854,8 @@ int main(void) {
     test_bx_decode();
     test_misaligned_word_access_in_flash2();
     test_aborted_ldm_writes_the_base();
+    test_aborted_ldr_writes_the_base();
+    test_aborted_thumb_ldmia_and_pop_write_the_base();
     test_thumb_bx_to_arm_keeps_bit_1();
     test_f_wait2_bit_5_slows_wram();
     test_f_wait2_bit_4_slows_flash();

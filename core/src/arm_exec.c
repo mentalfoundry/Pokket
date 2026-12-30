@@ -410,9 +410,12 @@ static void exec_single_transfer(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
             }
         }
         if (cpu->bus->access_abort) {
-            /* A data abort. Rd keeps its value, which real hardware confirms (screen 29 of
-               pk_timing_bench). This code also does no base writeback. No test on real hardware
-               shows the base after an abort. */
+            /* A data abort. Rd keeps its value, and the writeback writes the base (screen 29 of
+               pk_timing_bench, probes 11 and 64). Probe 64 is a post-indexed LDR. No test covers a
+               pre-indexed load with writeback, and this code gives it the same writeback. */
+            if ((!pre_index || writeback) && rn != 15) {
+                cpu->r[rn] = pre_index ? address : (up ? base + offset : base - offset);
+            }
             return;
         }
         arm_write_reg(cpu, rd, value);
@@ -514,7 +517,12 @@ static void exec_halfword_transfer(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc)
             break;
         }
         if (cpu->bus->access_abort) {
-            return; /* a data abort. See exec_single_transfer. */
+            /* A data abort: Rd keeps its value, and the writeback writes the base. See
+               exec_single_transfer. No test covers LDRH, LDRSB, or LDRSH with an abort. */
+            if ((!pre_index || writeback) && rn != 15) {
+                cpu->r[rn] = pre_index ? address : (up ? base + offset : base - offset);
+            }
+            return;
         }
         arm_write_reg(cpu, rd, value);
     } else {
@@ -673,10 +681,10 @@ static void exec_block_transfer(arm7tdmi_t *cpu, uint32_t instr, uint32_t pc) {
             if (cpu->bus->access_abort) {
                 /* A data abort. The registers that loaded before the abort keep their new values,
                    the aborted register keeps its old value, and the writeback writes the base for
-                   the full list. Real hardware confirms each rule for a base that is not in the list
-                   (screen 29 of pk_timing_bench, probe 34). No test covers a base in the list, and
-                   this code then does no writeback, the same as an LDM with no abort. */
-                if (writeback && rn != 15 && !base_in_list) {
+                   the full list (screen 29 of pk_timing_bench, probe 34). With the base in the list,
+                   the writeback also writes the base, in place of the value that the LDM loaded to
+                   it (probe 63). An LDM with no abort does no writeback of a base in the list. */
+                if (writeback && rn != 15) {
                     cpu->r[rn] = new_base;
                 }
                 return;

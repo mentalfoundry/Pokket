@@ -614,7 +614,7 @@ What probes 40 to 48 show:
 - **Bits 1 and 6 add 1 cycle to each ARM fetch from WRAM.** Probes 43 and 45 give `0x324` ticks in place of `0x193` for 100 loops of 8 fetches. Bit 3 does not change the time (probe 44). These probes do not access WRAM data.
 - **With bit 1, 3, or 6 set, a read of flash does not give the data.** Bit 1 gives `FFFFFFFF`, bit 3 gives `84932291` in each of three runs, and bit 6 gives `0000FFFF`, in place of `84332211`. The read after the write of 0 gives the data. Each probe reads one word, thus these results do not give a rule for each address. `FFFFFFFF` is an ARM instruction with the condition NV, which the CPU does not execute. Thus with bit 1, code in flash, and the trap handler in flash, do not continue.
 
-Probes 5B to 66, in the build of four blocks, on the same unit, on 2026-12-30. The emulator column is a run of `tools/bench_probe.c` on the same date, before the correction of the rules of bits 4 and 5 and of the cost of a data abort below. With that correction, this emulator gives `5D010000 00000197 0000032D 00000197` and `5E010000 00000197 00000191 000001F5`, the values of real hardware to 1 tick, and `61010000 0000044D 0000015F 00000000`. An empty cell is a probe with no real-hardware run yet.
+Probes 5B to 66, in the build of four blocks, on the same unit, on 2026-12-30. The emulator column is a run of `tools/bench_probe.c` on the same date, before the corrections below: the rules of bits 4 and 5, the cost of a data abort, and the writeback of an aborted load. With that correction, this emulator gives `5D010000 00000197 0000032D 00000197` and `5E010000 00000197 00000191 000001F5`, the values of real hardware to 1 tick, and `61010000 0000044D 0000015F 00000000`. It gives the real-hardware values of probes 63 to 66. An empty cell is a probe with no real-hardware run yet.
 
 | probe | real hardware | this emulator |
 |---|---|---|
@@ -626,10 +626,10 @@ Probes 5B to 66, in the build of four blocks, on the same unit, on 2026-12-30. T
 | 60 (`MOV`, `SWI`, undefined instruction) | `60010000 000000FB 00000385 000003B7` | `60010000 000000FB 00000385 000003B7` |
 | 61 (data abort, `LDR` of WRAM) | `61010000 0000044D 0000015F 00000000` | `61010000 000003E9 0000015F 00000000` |
 | 62 (the reads of probe 50, the watchdog stopped), in sequence | first `62010000 049143D3 6A826F82 73824081` for a few runs, then one trap `62020000 08000080 60000010 00000260`, then `62010000 04114353 6A026F02 73024001` in each later run | `62010000 049143D3 6A826F82 73824081` |
-| 63 (`LDM` with the base in the list, with an abort) | | `63050000 11111111 22222222 EEEEEEEE` |
-| 64 (`LDR` with writeback, with an abort) | | `64050000 00000000 EEEEEEEE 00000000` |
-| 65 (Thumb `LDMIA` with an abort) | | `65050000 00000000 46C046C0 EEEEEEEE` |
-| 66 (Thumb `POP` with an abort) | | `66050000 00000000 46C046C0 EEEEEEEE` |
+| 63 (`LDM` with the base in the list, with an abort) | `63050000 02008004 22222222 EEEEEEEE` | `63050000 11111111 22222222 EEEEEEEE` |
+| 64 (`LDR` with writeback, with an abort) | `64050000 00000004 EEEEEEEE 00000000` | `64050000 00000000 EEEEEEEE 00000000` |
+| 65 (Thumb `LDMIA` with an abort) | `65050000 0000000C 46C046C0 EEEEEEEE` | `65050000 00000000 46C046C0 EEEEEEEE` |
+| 66 (Thumb `POP` with an abort) | `66050000 0000000C 46C046C0 EEEEEEEE` | `66050000 00000000 46C046C0 EEEEEEEE` |
 
 What probes 5B to 5F show:
 
@@ -642,6 +642,11 @@ What probe 62 shows:
 
 - **The value of bit 7 with bit 3 is a state that stays from one run to the next.** The first runs give bit 7 = 1 and bit 5 = 0 in the low byte of each halfword, the rule of probe 58. After one trap `02`, each run gives bit 7 = 0 and bit 5 = 0, the value of probe 50 (with the block count `04` of this build). The word at + 0 is then the data of the app.
 - **The watchdog interrupt is not necessary for the trap or for bit 7 = 0.** Timer1 is stopped in this probe, and its source stays unmasked. Probes 58 to 5A, with each source masked, gave neither result in 18 runs. These results do not show if the unmasked source is necessary, or which event changes the state.
+
+What probes 63 to 66 show:
+
+- **Each load with writeback that aborts writes the base for the full transfer.** Probe 63 gives r5 = `0x02008004`, the base `0x02007FF0` + `0x14`, also with r5 first in the list. Thus the writeback replaces the word that the `LDM` loaded to the base. Probe 64 gives the base + 4 for a post-indexed `LDR`. Probes 65 and 66 give + `0xC` for a Thumb `LDMIA` and a Thumb `POP` of three registers.
+- **The aborted load does not write its register, and each load before it does.** Each probe keeps `EEEEEEEE` in the aborted register, and r6 (probe 63) and r1 (probes 65 and 66) hold the word before the end of the app.
 
 What probes 60 and 61 show:
 

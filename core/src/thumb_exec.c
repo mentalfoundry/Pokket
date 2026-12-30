@@ -416,14 +416,20 @@ static void exec_push_pop(arm7tdmi_t *cpu, uint16_t instr) {
 
     if (load) { /* POP: low registers first, then PC (matches ascending addresses) */
         /* A data abort stops the POP. The registers that loaded before the abort keep their new
-           values, and SP keeps its old value. No test on real hardware shows the registers after an
-           aborted POP. See exec_single_transfer in arm_exec.c. */
-        uint32_t old_sp = cpu->r[13];
+           values, the aborted register keeps its old value, and SP moves by the full list (screen 29
+           of pk_timing_bench, probe 66). This is the rule of the ARM LDM. No test covers a POP of the
+           PC with an abort, and this code also counts the PC in the full list. */
+        uint32_t full_sp = cpu->r[13] + 4u * (uint32_t)extra;
+        for (int i = 0; i < 8; i++) {
+            if (rlist & (1u << i)) {
+                full_sp += 4u;
+            }
+        }
         for (int i = 0; i < 8; i++) {
             if (rlist & (1u << i)) {
                 uint32_t value = psemu_bus_read32(cpu->bus, cpu->r[13] & ~3u);
                 if (cpu->bus->access_abort) {
-                    cpu->r[13] = old_sp;
+                    cpu->r[13] = full_sp;
                     return;
                 }
                 cpu->r[i] = value;
@@ -433,7 +439,7 @@ static void exec_push_pop(arm7tdmi_t *cpu, uint16_t instr) {
         if (extra) {
             uint32_t value = psemu_bus_read32(cpu->bus, cpu->r[13] & ~3u);
             if (cpu->bus->access_abort) {
-                cpu->r[13] = old_sp;
+                cpu->r[13] = full_sp;
                 return;
             }
             cpu->r[15] = value & ~1u;
@@ -519,9 +525,12 @@ static void exec_multiple_transfer(arm7tdmi_t *cpu, uint16_t instr, uint32_t pc)
             if (load) {
                 uint32_t value = psemu_bus_read32(cpu->bus, addr & ~3u);
                 if (cpu->bus->access_abort) {
-                    /* A data abort, with no writeback. The ARM LDM writes the base after an abort
-                       (see exec_block_transfer in arm_exec.c). No test on real hardware shows the
-                       base after an aborted Thumb LDMIA. */
+                    /* A data abort. The registers that loaded before the abort keep their new
+                       values, the aborted register keeps its old value, and the writeback writes the
+                       base for the full list (screen 29 of pk_timing_bench, probe 65). This is the
+                       rule of the ARM LDM (see exec_block_transfer in arm_exec.c). No test covers a
+                       base in the list, and this code gives it the rule of the ARM LDM (probe 63). */
+                    cpu->r[rb] = new_base;
                     return;
                 }
                 cpu->r[i] = value;
