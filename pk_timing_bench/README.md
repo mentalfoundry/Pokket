@@ -32,13 +32,13 @@ This build needs the [GNU Arm Embedded Toolchain](https://developer.arm.com/down
 make
 ```
 
-`make` writes `pk_timing_bench.mcs` into this directory. The file is 24704 bytes. It holds a real PS1 single-save directory frame, and a PSX Title Sector app of three 8KB blocks. The first block holds screens 1 to 18. The second block holds only the code of screens 19 to 29 (`src/cpu.s`). Thus each measurement routine of the first block has the same address as in the build of one block. The third block starts with the target of probe 10 on screen 29, and it then holds the code that the first two blocks have no space for. Load it with any frontend of this project, through `psemu_load_content`. The memory-card-loading pipeline of a real PocketStation also loads it.
+`make` writes `pk_timing_bench.mcs` into this directory. The file is 32896 bytes. It holds a real PS1 single-save directory frame, and a PSX Title Sector app of four 8KB blocks. The first block holds screens 1 to 18. The second block holds only the code of screens 19 to 29 (`src/cpu.s`). Thus each measurement routine of the first block has the same address as in the build of one block. The third block starts with the target of probe 10 on screen 29. The third and fourth blocks then hold the code that the first two blocks have no space for. The end of the app, `APP_END` in `src/constants.inc`, is `0x02008000`. Load it with any frontend of this project, through `psemu_load_content`. The memory-card-loading pipeline of a real PocketStation also loads it.
 
 **Link the objects in the exact `$(OBJS)` order of the Makefile** (`header icon mirrors font thumb_loop start helpers experiments ui`). Do not pass `src/*.o` to the toolchain by hand. The shell expands that pattern alphabetically. It then links `experiments.o` first, and it pushes `_start` several hundred bytes further into `.text`. The fixed-offset sections in [`link.ld`](link.ld) still land correctly, and the entry-point word at body `0x5C` still points at the real `_start`. Thus the build is successful, and the app operates. But the layout of that image is very different from the layout that `make` gives. Thus a byte comparison against a known-good build is not possible. `_start` must come immediately after `.thumb_loop`.
 
 This build needs no Python, and it needs no assembler-specific scripting. The real ARM source and Thumb source are in [`src/`](src/), as editable GNU-syntax assembly. [`link.ld`](link.ld) puts each piece at the exact body offset that the runtime logic needs. [`pack.c`](pack.c) is the only code that is not assembly. It puts the assembled and linked binary into the PS1 directory-frame header. If the toolchain binaries are not on `PATH`, give `AS`, `LD`, `OBJCOPY`, or `CC` on the `make` command line.
 
-Probes 10 to 13 on screen 29 show that the abort of an access in FLASH1 occurs at the end of the app (`0x02006000`), and not at a fixed address. Before 2026-10-18, the default build had two blocks. [VERIFICATION.md](VERIFICATION.md) gives the results of both builds.
+Probes 10 to 13 on screen 29 show that the abort of an access in FLASH1 occurs at the end of the app (`APP_END`), and not at a fixed address. [VERIFICATION.md](VERIFICATION.md) gives the results of the builds of two and three blocks.
 
 This directory already holds a prebuilt `pk_timing_bench.mcs`. The toolchain is necessary only for a change to the source.
 
@@ -368,6 +368,17 @@ An RTC wake gives a first interrupt with `0200` and no `0001` in the hold half, 
 
 This emulator gives `00000001`, `00010001`, `00020002`, and `00000000` in both modes: the `STATUS` bit is idle from the first sample. A model that gives the bit only at an edge gives `00000001`, `00000001`, `0002FFFF`, and `00000000`.
 
+**Mode 22 (`16`), the instructions after an interrupt request.** This mode needs no button after the press of DOWN. It writes a sequence to WRAM: an `LDR` of the Timer1 count, then 60 `ADD`s of 1 to a register, and then a wait. Timer1, at /2 with a period of 16, expires during the `ADD`s. Its IRQ goes to a handler in the IRQ slot (`0x38`), which records the count and the number of `ADD`s, and stops Timer1. Each `ADD` takes 1 cycle in WRAM.
+
+| row | meaning |
+|---|---|
+| 1 | the Timer1 count at the `LDR`, at the start of the sequence |
+| 2 | the number of `ADD`s before the entry of the handler |
+| 3 | the Timer1 count at the entry of the handler |
+| 4 | the period, `0x10` |
+
+With the same row 1, each `ADD` of row 2 more than this emulator is 1 cycle more between the expiry and the interrupt entry. Row 3 also includes the entry and the load of the vector. This emulator gives `00000009`, `00000015`, `00000008`, and `00000010`, with the response delay of `INT_RESPONSE_DELAY_CYCLES` (6) and the entry of `INT_ENTRY_EXTRA_CYCLES` (2) in `core/src/cpu.h`.
+
 **Mode 5, the hold bit of a held button.** This mode does not write `CLK control`. **Press DOWN, and keep it down for approximately 2 seconds, then release it.** That press starts the mode, and the mode reads the interrupt controller while DOWN is still down. It masks each source, thus no interrupt occurs. Each row is the hold register (the high 4 digits) and the status register (the low 4 digits). DOWN is `0008` in each register.
 
 | row | when |
@@ -610,8 +621,8 @@ This screen runs nothing when it is drawn. **UP** selects the next probe, and **
 | F | the same, with the target in WRAM | the same |
 | 10 | `MOV PC` to `0x02004000`, with R15 aligned. That is a target at the start of the third block | row 2: 8 |
 | 11 | `LDR` at `0x02004000` + 2, + 0, and + 4, the same as probe 3 | the same as probe 3 |
-| 12 | `MOV PC` to `0x02006000`, with R15 aligned. That is after the app in both builds | row 2: 0 |
-| 13 | `LDR` at `0x02006000`, the same as probe 11 | the same as probe 3 |
+| 12 | `MOV PC` to `APP_END`, with R15 aligned. That is after the app in each build | row 2: 0 |
+| 13 | `LDR` at `APP_END`, the same as probe 11 | the same as probe 3 |
 | 14 | three words in the encoding space of `MSR CPSR,Rm`, with bits 12 to 15 not all 1. Each row is the CPSR after one word. See `probe_msr_space` in `src/cpu.s` | row 2: `E12FE12F`, with NZCV = 1111 before it. Row 3: `E12FE120`, with r0 = `A0000000` and NZCV = 0000. Row 4: `E12F0000`, with r0 = `50000000` and NZCV = 0000. An `MSR` writes the flags from R15, from `A0000000`, and from `50000000`. A `TEQ` with no flag write keeps them |
 | 15 | `MSR CPSR,Rm` with three shifts: `ASR #1` of `80000000`, `ROR #4` of `00000005`, and `RRX` of `20000000` with C = 1. See `probe_msr_shifts` in `src/cpu.s` | rows 2 to 4: the CPSR after each word. A shift gives `C`, `5`, and `9` in the flags |
 | 16 | row 2: a correct `MSR CPSR_f` with `5F000000`. Row 3: `MSR CPSR_f,#50000000` with bits 12 to 15 clear. See `probe_msr_other` in `src/cpu.s` | row 2 shows if the CPSR keeps bits 24 to 27. Row 3 shows if the immediate form ignores bits 12 to 15 |
@@ -621,7 +632,7 @@ This screen runs nothing when it is drawn. **UP** selects the next probe, and **
 | 21 | in Supervisor mode: a write of mode 03, the 26-bit Supervisor mode, to the CPSR. See `probe_priv_21` in `src/cpu.s` | rows 2 to 4: the CPSR before the write, immediately after it, and after the old value is back |
 | 22 | writes to COUNT of Timer2. See `probe_count_write` in `src/cpu.s` | row 2: COUNT of a stopped timer after a write of `0ABC`, from `0555`. Row 3: COUNT of a running timer immediately after a write of `0ABC`, from `7FFF`. Row 4: PERIOD after that write. A COUNT that ignores writes gives approximately `0555` and `7FFF` |
 | 23 | the flash control registers, with no write. See `probe_flash_regs_a` in `src/cpu.s` | rows 2 to 4: `FLASH_CTRL+0`, `+4`, and `F_BANK_FLG`. The kernel gives `F_BANK_FLG` one bit for each block of the app |
-| 24 | more flash control registers, with no write. See `probe_flash_regs_b` | rows 2 and 3: `F_WAIT1` and `F_WAIT2`. Row 4: bits 0 to 3 of `F_BANK_VAL` entries 0 to 7, one hex digit each, entry 0 at the left. The kernel gives slot 0, 1, and 2 to the blocks of the app, and `F` to each other block |
+| 24 | more flash control registers, with no write. See `probe_flash_regs_b` | rows 2 and 3: `F_WAIT1` and `F_WAIT2`. Row 4: bits 0 to 3 of `F_BANK_VAL` entries 0 to 7, one hex digit each, entry 0 at the left. The kernel gives slots 0 to 3 to the blocks of the app, and `F` to each other block |
 | 25 | the timing baseline. Timer0 runs at /2, which is 2 CPU cycles for each tick. See `probe_wait_base` | rows 2 to 4: the ticks of 500 reads of WRAM, of 400 loops of four `MOV`s in FLASH1, and of 500 reads of `F_BANK_VAL`. Each read loop is 12 cycles for each read, with a 1-cycle read |
 | 26 | the same, with `F_WAIT2 = 0x20`. The probe then writes 0 | the same rows. If bit 5 makes WRAM reads 2 cycles, row 2 is approximately `CB2` in place of approximately `BB8` |
 | 27 | the same, with `F_WAIT2 = 0x01` | the same rows |
@@ -636,10 +647,10 @@ This screen runs nothing when it is drawn. **UP** selects the next probe, and **
 | 30 | `LDR` from FLASH2, the physical flash, at + 1, + 2, and + 3 of the data of probe 3. The probe finds the physical block from `F_BANK_FLG` and `F_BANK_VAL` | rows 2 to 4: the three values. A result of `EE` if no block holds the data |
 | 31 | `MOV PC` to `0x040038BA`, a BIOS address with bit 1 set, with N = 1. See `probe_fetch_bios` | a trap `02` with row 2 = `6`: the halfword in both halves. A trap `03` with row 2 = `E` or `C`: the aligned word. A trap `03` with row 2 = `6`: the bytes at + 2 to + 5. No fetch rule reaches a store |
 | 32 | the fetch rule of probe E, at the address of `probe_fetch_pad` in FLASH2 | the same meaning as probe E |
-| 33 | `STR` to `0x02006000`, after the app | `01` if no abort, a trap `05` with row 2 = `8` if an abort |
-| 34 | `LDMIA r5!,{r6-r10}` from `0x02005FF0`. The fifth word is after the app. A handler of this probe records the registers at the abort. See `probe_ldm_abort` | row 2: r5 after minus `0x02005FF0` (0: no writeback). Row 3: r6 (`11111111` if the load before the abort stays). Row 4: r10 (`EEEEEEEE` if the aborted load does not write it) |
-| 35 | a Thumb `LDR` from `0x02006000` | a trap `05`. Row 2: LR minus the address of the `LDR`. Row 3: the CPSR, with the T bit |
-| 36 | Thumb code at the end of the app, which runs into `0x02006000` | a trap `04`. Row 2: LR minus `0x02006000` |
+| 33 | `STR` to `APP_END`, after the app | `01` if no abort, a trap `05` with row 2 = `8` if an abort |
+| 34 | `LDMIA r5!,{r6-r10}` from `APP_END - 0x10`. The fifth word is after the app. A handler of this probe records the registers at the abort. See `probe_ldm_abort` | row 2: r5 after minus `APP_END - 0x10` (0: no writeback). Row 3: r6 (`11111111` if the load before the abort stays). Row 4: r10 (`EEEEEEEE` if the aborted load does not write it) |
+| 35 | a Thumb `LDR` from `APP_END` | a trap `05`. Row 2: LR minus the address of the `LDR`. Row 3: the CPSR, with the T bit |
+| 36 | Thumb code at the end of the app, which runs into `APP_END` | a trap `04`. Row 2: LR minus `APP_END` |
 | 37 | a Thumb `BX` to the target of probe A + 2, an ARM address with bit 1 set | row 2: `8` if the `BX` clears bit 1, `A` if bit 1 stays |
 | 38 to 3D | the same as 25, with one bit of `F_WAIT2` for each probe: `02`, `04`, `08`, `10`, `40`, and `80`. Probes 28 and 29 write three of these bits each, and both stop the device. See `probe_wait2_one` | the same rows as 25. If the device stops, row 1 is `xxFF0000`, and the probe number gives the bit |
 | 3E | 500 writes to WRAM, with `F_WAIT2 = 0` and `0x20`. See `probe_wait2_write` | rows 2 and 3: the ticks with each value |
@@ -655,6 +666,17 @@ This screen runs nothing when it is drawn. **UP** selects the next probe, and **
 | 55, 56 | the same scan with bit 3. It keeps each offset where bits 7 and 5 of the low byte (the halfword AND `00A0`) are different from the halfword before | the same rows: the number of changes, and the first two. If bit 3 forces both bits, the number is small. If a bit follows the data, the number is large |
 | 57 | shows the results of the last scan of 53 to 56. **Press DOWN again for each next page** | page 0: the number, and results 0 and 1. Each next page: the next three results. `EEEEEEEE` after the last result. The probe keeps at most 31 results. A scan writes over the captures of screen 15 |
 | 58 to 5A | the reads of probe 50 with bit 3, then 0 in `F_WAIT2`, then a wait in WRAM of 0 (58), `0x400` (59), or `0x40000` (5A) loops before the return to flash, with each interrupt source masked. See `probe_read3_wait` | rows 2 to 4: the three words. A trap `02` shows the trap of probes 4C and 50. Run each probe several times, and count the traps |
+| 5B, 5C | at `CLK_MODE` 8, with `F_WAIT1 = 0x10` (the value of the kernel for modes 8 to 15) and `F_WAIT2 = 0x10` (5B) or 0 (5C): 100 iterations of the loop of four `MOV`s in FLASH1, and the same loop in WRAM. Then the old `CLK_MODE`, and 0 in `F_WAIT1` and `F_WAIT2`. See `probe_fast_clock` | rows 2 and 3: the Timer0 ticks of the loop in FLASH1 and in WRAM. Row 4: the old `CLK_MODE`. If the device stops in 5C, record that result, and start the device again |
+| 5D | 100 iterations of a Thumb loop of four `MOV r8,r8` in FLASH1 with `F_WAIT2` = 0 and `0x10`, and the same loop in WRAM with `0x20`. See `probe_thumb_wait` | rows 2 to 4: the Timer0 ticks of each loop |
+| 5E | the Thumb loop in WRAM with `F_WAIT2` = 0, and 100 reads of FLASH2 from WRAM code with 0 and `0x10`. See `probe_flash2_wait` | row 2: the ticks of the Thumb loop. Rows 3 and 4: the ticks of the reads |
+| 5F | 100 reads of BIOS ROM from WRAM code with `F_WAIT2` = 0 and `0x10`. See `probe_bios_wait` | row 2: 0. Rows 3 and 4: the ticks of the reads |
+| 60 | 100 iterations of a loop in WRAM with `MOV r0,r0`, `SWI 0`, and an undefined instruction. Each handler returns immediately. See `probe_exc_cost_a` | rows 2 to 4: the Timer0 ticks of each loop. Row 3 minus row 2, and row 4 minus row 2, are 100 times the cost of the exception and its return |
+| 61 | the same loop with an `LDR` of `APP_END`, which causes a data abort, and with an `LDR` of WRAM. See `probe_exc_cost_b` | rows 2 and 3: the Timer0 ticks of each loop. Row 4: 0 |
+| 62 | the reads of probe 50 with bit 3, with the watchdog Timer1 stopped. See `probe_read3_nowd` | rows 2 to 4: the three words. A trap `02` shows the trap of probes 4C and 50. This probe has no watchdog. If the device stops, record that result, and start the device again. Run it several times, and count the traps |
+| 63 | `LDMIA r5!,{r5-r9}` from `APP_END - 0x10`, with the base in the list. The fifth word is after the app. See `probe_ldm_base_abort` | a trap `05`. Row 2: r5 at the abort. Row 3: r6. Row 4: r9 (`EEEEEEEE` if the aborted load does not write it) |
+| 64 | `LDR r6,[r5],#4` with r5 = `APP_END`, a post-indexed load that causes a data abort. See `probe_ldr_wb_abort` | a trap `05`. Row 2: r5 at the abort minus `APP_END` (0: no writeback). Row 3: r6 (`EEEEEEEE` if the load does not write it) |
+| 65 | a Thumb `LDMIA r4!,{r0-r2}` from `APP_END - 8`. The third word is after the app. See `probe_thumb_ldm_abort` | a trap `05`. Row 2: r4 at the abort minus `APP_END - 8` (0: no writeback). Row 3: r1. Row 4: r2 (`EEEEEEEE` if the aborted load does not write it) |
+| 66 | a Thumb `POP {r0-r2}` with SP = `APP_END - 8`. The third word is after the app. See `probe_thumb_pop_abort` | a trap `05`. Row 2: the SP at the abort minus `APP_END - 8` (0: no writeback). Row 3: r1. Row 4: r2 |
 
 The word at the target is `MOV r1,PC`, and each other word near the target is `BX r3`, which returns to the app. Probes 3 to 5 show how each memory region answers a word read at an address 2 above a word boundary. A difference between FLASH1 and WRAM in probes 6 to D then points to the memory, and not to the CPU.
 

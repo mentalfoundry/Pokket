@@ -10,10 +10,10 @@ LD      ?= arm-none-eabi-ld
 OBJCOPY ?= arm-none-eabi-objcopy
 CC      ?= cc
 
-# The number of 8KB blocks of the app. The third block holds the code that the first two blocks
-# have no space for (see link.ld).
-BLOCKS = 3
-BODY_END = 0x02006000
+# The number of 8KB blocks of the app. The third and fourth blocks hold the code that the first two
+# blocks have no space for (see link.ld).
+BLOCKS = 4
+BODY_END = 0x02008000
 
 ASFLAGS = -mcpu=arm7tdmi -I src --defsym BLOCKS=$(BLOCKS)
 

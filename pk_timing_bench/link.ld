@@ -45,15 +45,16 @@ SECTIONS
     ASSERT(. <= 0x02004000, "the second 8KB block of pk_timing_bench is full")
 
     /* The third block holds the target of probe 10 at its start (cpu.s), and then the code that
-     * the first two blocks have no space for. */
+     * the first two blocks have no space for. That code continues into the blocks after the third
+     * block. */
     . = 0x02004000;
     .block3 : { KEEP(*(.block3)) }
 
-    ASSERT(. <= 0x02005FF0, "the third block of pk_timing_bench is full")
+    ASSERT(. <= BODY_END - 0x10, "the blocks after the second block of pk_timing_bench are full")
 
     /* The last 16 bytes of the app: the data of probe 34 and the Thumb code of probe 36 (cpu.s).
-     * Each needs the end of the app at 0x02006000. */
-    . = 0x02005FF0;
+     * Each needs the end of the app (APP_END in constants.inc). */
+    . = BODY_END - 0x10;
     .block3_end : { KEEP(*(.block3_end)) }
 
     ASSERT(. <= BODY_END, "pk_timing_bench body is larger than BLOCKS (see the Makefile)")

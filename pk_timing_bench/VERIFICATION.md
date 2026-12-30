@@ -244,6 +244,12 @@ On real hardware, with no IR source near the unit:
 
 This emulator gives the idle `STATUS` bit at the first sample in each run, which agrees with the most usual result of mode 20. It does not model the settle of the first run, the transient of mode 21, or `IRDA_DATA` = 0 in standby and receive mode.
 
+**Mode 22, the instructions after an interrupt request.** Row 1 is the Timer1 count at the start of the sequence, row 2 is the number of `ADD`s before the entry of the handler, row 3 is the Timer1 count at the entry, and row 4 is the period. No real-hardware run yet.
+
+| Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
+|---|---|---|---|---|---|
+| This emulator | `0x00000009` | `0x00000015` | `0x00000008` | `0x00000010` | 2026-12-30 |
+
 **Mode 17, the FIQ without the kernel.** Rows 1 and 2 are the Timer2 count at the entry of the handler and before the disable, with the handler in the FIQ slot and in FLASH1. Rows 3 and 4 are the same, with the handler in WRAM.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
@@ -449,7 +455,7 @@ This emulator agrees with each real-hardware value of screens 19 to 28. The timi
 
 ## Screen 29: the probe of a misaligned write to R15
 
-See "Screen 29" in [README.md](README.md) for the meaning of each probe and each row. **Real hardware:** 2026-10-16, a J-110 BIOS. Each probe ran one time. The first table uses the build of two blocks, which was the default build before 2026-10-18. In that build, probes 10 and 11 access the first address after the app. The second table gives probes 10 to 13 in the build of three blocks, which is now the only build.
+See "Screen 29" in [README.md](README.md) for the meaning of each probe and each row. **Real hardware:** 2026-10-16, a J-110 BIOS. Each probe ran one time. The first table uses the build of two blocks, which was the default build before 2026-10-18. In that build, probes 10 and 11 access the first address after the app. The second table gives probes 10 to 13 in the build of three blocks. The committed build has four blocks (see "Probes 5B to 66").
 
 Probes 6 to 9, E, and 11 give values that depend on the addresses of the code in the build. Real hardware ran those probes on two earlier builds: probes 0 to D on the build before probes E to 11, and probes E to 11 on the build before probes 12 and 13. **This emulator** gives the values below for those same builds, after the corrections of the CPU core. The committed build gives different values for these probes, on real hardware and in this emulator. For example, in the committed build, probes 6 to 9 stop at the undefined target of probe E, which comes after their target.
 
@@ -607,6 +613,25 @@ What probes 40 to 48 show:
 - **Bits 1, 3, and 6 do not stop the CPU.** Each of probes 43 to 45 returns. Thus the stop of probes 38, 3A, and 3C comes from the code in flash.
 - **Bits 1 and 6 add 1 cycle to each ARM fetch from WRAM.** Probes 43 and 45 give `0x324` ticks in place of `0x193` for 100 loops of 8 fetches. Bit 3 does not change the time (probe 44). These probes do not access WRAM data.
 - **With bit 1, 3, or 6 set, a read of flash does not give the data.** Bit 1 gives `FFFFFFFF`, bit 3 gives `84932291` in each of three runs, and bit 6 gives `0000FFFF`, in place of `84332211`. The read after the write of 0 gives the data. Each probe reads one word, thus these results do not give a rule for each address. `FFFFFFFF` is an ARM instruction with the condition NV, which the CPU does not execute. Thus with bit 1, code in flash, and the trap handler in flash, do not continue.
+
+Probes 5B to 66, in the build of four blocks. The emulator column is a run of `tools/bench_probe.c` on 2026-12-30. No real-hardware run yet.
+
+| probe | real hardware | this emulator |
+|---|---|---|
+| 5B (`CLK_MODE` 8, `F_WAIT2 = 0x10`: FLASH1 loop, WRAM loop, old mode) | | `5B010000 00000640 0000019C 00000007` |
+| 5C (the same, `F_WAIT2 = 0`) | | `5C010000 00000321 00000197 00000007` |
+| 5D (Thumb: FLASH1 with 0 and `0x10`, WRAM with `0x20`) | | `5D010000 00000197 0000019C 00000328` |
+| 5E (Thumb WRAM with 0, FLASH2 reads with 0 and `0x10`) | | `5E010000 00000197 00000191 00000191` |
+| 5F (BIOS ROM reads with 0 and `0x10`) | | `5F010000 00000000 00000191 00000191` |
+| 60 (`MOV`, `SWI`, undefined instruction) | | `60010000 000000FB 00000385 000003B7` |
+| 61 (data abort, `LDR` of WRAM) | | `61010000 000003E9 0000015F 00000000` |
+| 62 (the reads of probe 50, the watchdog stopped) | | `62010000 049143D3 6A826F82 73824081` |
+| 63 (`LDM` with the base in the list, with an abort) | | `63050000 11111111 22222222 EEEEEEEE` |
+| 64 (`LDR` with writeback, with an abort) | | `64050000 00000000 EEEEEEEE 00000000` |
+| 65 (Thumb `LDMIA` with an abort) | | `65050000 00000000 46C046C0 EEEEEEEE` |
+| 66 (Thumb `POP` with an abort) | | `66050000 00000000 46C046C0 EEEEEEEE` |
+
+The build of four blocks changes some values of the earlier probes in this emulator. Rows 2 and 4 of probe 13 are `0x2000` lower. `F_BANK_FLG` in probe 23 is `0x1E`, and `F_BANK_VAL` in probe 24 is `F0123FFF`. The first word of the app, in probes 4F, 50, 53, and 58 to 5A, has the block count `04` in place of `03`. Each other probe and each mode of screen 13 gives the same values as the build of three blocks, except mode 9, which gives either result of the time of the release.
 
 The same unit, with a build of three blocks, on 2026-10-16. In that build, `0x02004000` is a target in the third block: `MOV r1,PC`, and then `BX r3`.
 

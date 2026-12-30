@@ -729,8 +729,8 @@ und_thumb_insn:
 @  10  MOV PC to 0x02004000, with R15 aligned. That is block3_target, at the start of the third
 @      block.
 @  11  LDR from 0x02004000 + 2, + 0, and + 4, the same as probe 3.
-@  12  MOV PC to 0x02006000, with R15 aligned. That is after the app in both builds.
-@  13  LDR from 0x02006000, the same as probe 11.
+@  12  MOV PC to APP_END, with R15 aligned. That is after the app in each build.
+@  13  LDR from APP_END, the same as probe 11.
 @  14  the decode of three words in the encoding space of MSR CPSR,Rm, with bits 12 to 15 not all
 @      1. Each row is the CPSR after one word, from MRS. See probe_msr_space.
 @  15  MSR CPSR,Rm with an ASR, a ROR, and an RRX shift. See probe_msr_shifts.
@@ -771,11 +771,11 @@ und_thumb_insn:
 @  30  LDR from FLASH2 at a word + 1, + 2, and + 3, with the data of probe 3. See probe_flash2_data.
 @  31  MOV PC to 0x040038BA, a BIOS address with bit 1 set. See probe_fetch_bios.
 @  32  the fetch rule of probe E in FLASH2, at the physical address of probe_fetch_pad.
-@  33  STR to 0x02006000, after the app.
-@  34  LDMIA r5!,{r6-r10} from 0x02005FF0, where the fifth word is after the app. Row 2: r5 after
-@      minus 0x02005FF0. Row 3: r6. Row 4: r10. See probe_ldm_abort.
-@  35  a Thumb LDR from 0x02006000. A trap gives row 2 = LR minus the address of the LDR.
-@  36  Thumb code that runs into 0x02006000. A trap gives row 2 = LR minus 0x02006000.
+@  33  STR to APP_END, after the app.
+@  34  LDMIA r5!,{r6-r10} from APP_END - 0x10, where the fifth word is after the app. Row 2: r5
+@      after minus APP_END - 0x10. Row 3: r6. Row 4: r10. See probe_ldm_abort.
+@  35  a Thumb LDR from APP_END. A trap gives row 2 = LR minus the address of the LDR.
+@  36  Thumb code that runs into APP_END. A trap gives row 2 = LR minus APP_END.
 @  37  a Thumb BX to the target of probe A + 2: an ARM address with bit 1 set. Row 2 is r1 minus the
 @      target, the same as probe A.
 @  38 to 3D  the same as 25, with one bit of F_WAIT2 each: 0x02, 0x04, 0x08, 0x10, 0x40, and 0x80.
@@ -807,6 +807,17 @@ und_thumb_insn:
 @  57  shows the results of the last scan, three for each press of DOWN. See probe_scan_show.
 @  58 to 5A  the reads of probe 50, then a wait in WRAM of 0 (58), 0x400 (59), or 0x40000 (5A)
 @      loops before the return to flash. See probe_read3_wait.
+@  5B, 5C  at CLK_MODE 8 with F_WAIT1 = 0x10, and F_WAIT2 = 0x10 (5B) or 0 (5C): a loop in FLASH1 and
+@      a loop in WRAM. See probe_fast_clock.
+@  5D  a Thumb loop in FLASH1 with F_WAIT2 = 0 and 0x10, and in WRAM with 0x20. See probe_thumb_wait.
+@  5E  the Thumb loop in WRAM with 0, and reads of FLASH2 with 0 and 0x10. See probe_flash2_wait.
+@  5F  reads of BIOS ROM with 0 and 0x10. See probe_bios_wait.
+@  60, 61  the cost of MOV, SWI, an undefined instruction, a data abort, and an LDR, from WRAM code.
+@      See probe_exc_cost_a and probe_exc_cost_b.
+@  62  the reads of probe 50 with the watchdog stopped. See probe_read3_nowd.
+@  63 to 66  aborts: LDM with the base in the list, LDR with writeback, Thumb LDMIA, and Thumb POP.
+@      See probe_ldm_base_abort, probe_ldr_wb_abort, probe_thumb_ldm_abort, and
+@      probe_thumb_pop_abort.
 @ In probes 0 and 6 to D, the word at the target is MOV r1,PC, and each other word of probe_pad is
 @ BX r3. r3 holds the address of probe_pc_back. If the probe returns, row 2 is r1 minus the aligned
 @ target: 8 if R15 was aligned, A if not, and 0 if MOV r1,PC did not execute.
@@ -1122,15 +1133,15 @@ probe_data_after_app:
     ldr r4, =0x02004000
     b probe_data
 
-@ Probe 12: an aligned fetch at 0x02006000, after the app in both builds.
+@ Probe 12: an aligned fetch at APP_END, after the app in each build.
 probe_after_block3:
-    ldr r4, =0x02006000
+    ldr r4, =APP_END
     mov r2, r4
     b probe_pc_mov
 
-@ Probe 13: data reads at 0x02006000.
+@ Probe 13: data reads at APP_END.
 probe_data_after_block3:
-    ldr r4, =0x02006000
+    ldr r4, =APP_END
     b probe_data
     .ltorg
 
@@ -1702,6 +1713,7 @@ draw_stop_rows:
 @  19  stop_test_irq_direct the same as mode 17, with Timer1 and a handler in the IRQ slot
 @  20  stop_test_ir_start_00 the IR line at the start of receive mode, IRDA_MODE = 0x00
 @  21  stop_test_ir_start_0c the same, IRDA_MODE = 0x0C
+@  22  stop_test_irq_count  the instructions that the interrupted code executes after a request
 @ -> r1 = 1 if this function used a press, and 0 if not. Keeps r0 and r4 to r11.
     .global stop_buttons
 stop_buttons:
@@ -1761,6 +1773,7 @@ stop_modes:
     .word stop_test_irq_direct  @ 19
     .word stop_test_ir_start_00 @ 20
     .word stop_test_ir_start_0c @ 21
+    .word stop_test_irq_count   @ 22
 
 @ The masked mode of screen 13. It is the same as stop_test_phased, but Timer1 stays masked. Only
 @ ACTION is unmasked, for the wake, and its handler acknowledges only the buttons. Thus each Timer1
@@ -1820,6 +1833,7 @@ stop_rows:
     .word WRAM_STOP_M10
     .word WRAM_STOP_M11
     .word WRAM_STOP_M12
+    .word WRAM_STOP_M13
     .word WRAM_STOP_M13
     .word WRAM_STOP_M13
     .word WRAM_STOP_M13
@@ -2737,7 +2751,7 @@ rtc_wait_level:
 
 @ The third block. It starts with the target of probe 10, at 0x02004000. The target is the same as at
 @ probe_pad + 4: MOV r1,PC, and then BX r3. The code that the first two blocks have no space for
-@ follows it.
+@ follows it, and it continues into the fourth block.
     .section .block3, "ax"
     .arm
 block3_target:
@@ -2838,6 +2852,18 @@ probe_table:
     .word probe_read3_wait_58   @ 58
     .word probe_read3_wait_59   @ 59
     .word probe_read3_wait_5a   @ 5A
+    .word probe_fast_10         @ 5B
+    .word probe_fast_00         @ 5C
+    .word probe_thumb_wait      @ 5D
+    .word probe_flash2_wait     @ 5E
+    .word probe_bios_wait       @ 5F
+    .word probe_exc_cost_a      @ 60
+    .word probe_exc_cost_b      @ 61
+    .word probe_read3_nowd      @ 62
+    .word probe_ldm_base_abort  @ 63
+    .word probe_ldr_wb_abort    @ 64
+    .word probe_thumb_ldm_abort @ 65
+    .word probe_thumb_pop_abort @ 66
 
 @ Probe 23. Reads the flash control registers, and writes nothing.
 probe_flash_regs_a:
@@ -3220,7 +3246,7 @@ probe_store_after_app:
     adr r1, 1f
     ldr r0, =WRAM_PROBE_TARGET
     str r1, [r0]
-    ldr r4, =0x02006000
+    ldr r4, =APP_END
     mov r1, #0
 1:  str r1, [r4]
     mov r2, #0
@@ -3281,7 +3307,7 @@ probe_thumb_dabt:
     ldr r1, =WRAM_PROBE_TARGET
     str r0, [r1]
     add r0, r0, #1
-    ldr r4, =0x02006000
+    ldr r4, =APP_END
     mov r1, #0
     bx r0
     .ltorg
@@ -3293,7 +3319,7 @@ thumb_dabt_back:
 
 @ Probe 36. Thumb code at the end of the app.
 probe_thumb_pabt:
-    ldr r0, =0x02006000
+    ldr r0, =APP_END
     ldr r1, =WRAM_PROBE_TARGET
     str r0, [r1]
     ldr r0, =block3_end_thumb + 1
@@ -4927,8 +4953,462 @@ ir_line_sample:
     bx lr
     .ltorg
 
+@ ---------------------------------------------------------------------------------------------
+@ Probes 5B to 66, and mode 22 of screen 13: the timing rules and the abort rules that no earlier
+@ probe confirmed.
+
+@ r3 = the address of a loop that takes r2 iterations and returns with BX LR, + 1 for Thumb code ->
+@ r0 = the Timer0 ticks of WAIT_SHORT iterations. Uses r1 to r3 and r12. Keeps r4.
+loop_timed:
+    push {r4, lr}
+    ldr r12, =TIMER0_BASE
+    ldr r2, =WAIT_SHORT
+    ldr r4, [r12, #4]
+    adr lr, 1f
+    bx r3
+1:  ldr r1, [r12, #4]
+    sub r0, r4, r1                      @ Timer0 counts down
+    mov r0, r0, lsl #16
+    mov r0, r0, lsr #16
+    pop {r4, pc}
+
+@ r0 = a CLK_MODE, r6 = CLK_MODE_ADDR. Writes the mode, and waits for the steady bit. Uses r1.
+clk_set:
+    str r0, [r6]
+1:  ldr r1, [r6]
+    tst r1, #0x10
+    beq 1b
+    bx lr
+    .ltorg
+
+@ Probes 5B and 5C. At CLK_MODE 8, with F_WAIT1 = 0x10 (the value of the kernel for modes 8 to 15)
+@ and F_WAIT2 = r5: WAIT_SHORT loops of four MOVs in FLASH1 (row 2) and in WRAM (row 3). Row 4 is the
+@ CLK_MODE before the probe. Then the probe writes that mode and 0 to F_WAIT1 and F_WAIT2.
+probe_fast_10:
+    mov r5, #0x10
+    b probe_fast_clock
+probe_fast_00:
+    mov r5, #0
+probe_fast_clock:
+    ldr r1, =wram_fetch_code
+    ldr r2, =wram_fetch_code_end
+    bl wram_copy
+    ldr r4, =FLASH_CTRL_BASE
+    ldr r6, =CLK_MODE_ADDR
+    ldr r7, [r6]
+    and r7, r7, #0xF                    @ the old CLK_MODE
+    bl wait_timer_start
+    mov r0, #0x10
+    str r0, [r4, #0xC]                  @ F_WAIT1
+    str r5, [r4, #0x10]                 @ F_WAIT2
+    mov r0, #8
+    bl clk_set
+    ldr r2, =WAIT_SHORT
+    bl wait_fetch_n
+    mov r9, r0
+    ldr r3, =WRAM_CPU_BUF
+    bl loop_timed
+    mov r5, r0
+    mov r0, r7
+    bl clk_set
+    mov r0, #0
+    str r0, [r4, #0xC]
+    str r0, [r4, #0x10]
+    bl wait_timer_stop
+    mov r1, r9
+    mov r2, r5
+    mov r3, r7
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ Probe 5D. A Thumb loop in FLASH1 with F_WAIT2 = 0 (row 2) and 0x10 (row 3), and the same loop in
+@ WRAM with 0x20 (row 4). Then F_WAIT2 is 0.
+probe_thumb_wait:
+    ldr r1, =thumb_fetch_loop
+    ldr r2, =thumb_fetch_loop_end
+    bl wram_copy
+    ldr r5, =FLASH_CTRL_BASE + 0x10
+    bl wait_timer_start
+    ldr r3, =thumb_fetch_loop + 1
+    bl loop_timed
+    mov r6, r0
+    mov r0, #0x10
+    str r0, [r5]
+    ldr r3, =thumb_fetch_loop + 1
+    bl loop_timed
+    mov r7, r0
+    mov r0, #0x20
+    str r0, [r5]
+    ldr r3, =WRAM_CPU_BUF + 1
+    bl loop_timed
+    mov r9, r0
+    mov r0, #0
+    str r0, [r5]
+    bl wait_timer_stop
+    mov r1, r6
+    mov r2, r7
+    mov r3, r9
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ Probe 5E. The Thumb loop in WRAM with F_WAIT2 = 0 (row 2), and WAIT_SHORT reads of FLASH2 from WRAM
+@ code with 0 (row 3) and 0x10 (row 4). Then F_WAIT2 is 0.
+probe_flash2_wait:
+    ldr r1, =thumb_fetch_loop
+    ldr r2, =thumb_fetch_loop_end
+    bl wram_copy
+    ldr r5, =FLASH_CTRL_BASE + 0x10
+    bl wait_timer_start
+    ldr r3, =WRAM_CPU_BUF + 1
+    bl loop_timed
+    mov r6, r0
+    ldr r4, =FLASH2_BASE
+    b read_wait_pair
+
+@ Probe 5F. WAIT_SHORT reads of BIOS ROM from WRAM code with F_WAIT2 = 0 (row 3) and 0x10 (row 4).
+@ Row 2 is 0. Then F_WAIT2 is 0.
+probe_bios_wait:
+    ldr r5, =FLASH_CTRL_BASE + 0x10
+    bl wait_timer_start
+    mov r6, #0
+    ldr r4, =BIOS_BASE
+@ r4 = an address, r5 = the address of F_WAIT2, r6 = row 2, Timer0 started.
+read_wait_pair:
+    ldr r1, =wram_read_code
+    ldr r2, =wram_read_code_end
+    bl wram_copy
+    mov r0, r4
+    ldr r2, =WAIT_SHORT
+    bl wram_call_timed
+    mov r7, r0
+    mov r0, #0x10
+    str r0, [r5]
+    mov r0, r4
+    ldr r2, =WAIT_SHORT
+    bl wram_call_timed
+    mov r9, r0
+    mov r0, #0
+    str r0, [r5]
+    bl wait_timer_stop
+    mov r1, r6
+    mov r2, r7
+    mov r3, r9
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ For a copy in WRAM. r2 = the iterations, r12 = TIMER0_BASE -> r0 = the Timer0 ticks. The word at
+@ + 4 is the instruction under test: the probe writes it in the copy. Uses r1, r3, and r4.
+wram_x_code:
+    ldr r4, [r12, #4]
+1:  mov r0, r0
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, [r12, #4]
+    sub r0, r4, r1                      @ Timer0 counts down
+    bx lr
+wram_x_code_end:
+
+@ The handlers of probes 60 and 61. Each one returns to the instruction after the instruction that
+@ caused the exception.
+exc_return_movs:
+    movs pc, lr                         @ SWI and undefined instruction: LR = the address + 4
+exc_return_abt:
+    subs pc, lr, #4                     @ data abort: LR = the address + 8
+
+@ r0 = the instruction under test -> r0 = the ticks of WAIT_SHORT iterations of wram_x_code with it.
+exc_loop:
+    push {lr}
+    ldr r1, =WRAM_CPU_BUF
+    str r0, [r1, #4]
+    ldr r2, =WAIT_SHORT
+    bl wram_call_timed
+    pop {pc}
+
+@ Probe 60. WAIT_SHORT iterations from WRAM code of MOV r0,r0 (row 2), SWI (row 3), and an undefined
+@ instruction (row 4). Each handler returns immediately.
+probe_exc_cost_a:
+    ldr r1, =wram_x_code
+    ldr r2, =wram_x_code_end
+    bl wram_copy
+    ldr r1, =exc_return_movs
+    mov r0, #KERNEL_SWI_SLOT
+    str r1, [r0]
+    mov r0, #KERNEL_UND_SLOT
+    str r1, [r0]
+    bl wait_timer_start
+    ldr r0, =0xE1A00000                 @ MOV r0, r0
+    bl exc_loop
+    mov r6, r0
+    ldr r0, =0xEF000000                 @ SWI 0
+    bl exc_loop
+    mov r7, r0
+    ldr r0, =0xE7F000F0                 @ undefined
+    bl exc_loop
+    mov r9, r0
+    bl wait_timer_stop
+    mov r1, r6
+    mov r2, r7
+    mov r3, r9
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ Probe 61. WAIT_SHORT iterations from WRAM code of an LDR of APP_END, which causes a data abort
+@ (row 2), and of an LDR of WRAM (row 3). Row 4 is 0. The handler returns immediately.
+probe_exc_cost_b:
+    ldr r1, =wram_x_code
+    ldr r2, =wram_x_code_end
+    bl wram_copy
+    ldr r1, =exc_return_abt
+    mov r0, #KERNEL_DABT_SLOT
+    str r1, [r0]
+    ldr r6, =APP_END
+    ldr r5, =WRAM_CPU_DATA
+    bl wait_timer_start
+    ldr r0, =0xE5963000                 @ LDR r3, [r6]
+    bl exc_loop
+    mov r7, r0
+    ldr r0, =0xE5953000                 @ LDR r3, [r5]
+    bl exc_loop
+    mov r9, r0
+    bl wait_timer_stop
+    mov r1, r7
+    mov r2, r9
+    mov r3, #0
+    mov r0, #1
+    b probe_finish
+    .ltorg
+
+@ Probe 62. The reads of probe 50 (bit 3 of F_WAIT2, FLASH1 + 0 to + 8), with the watchdog Timer1
+@ stopped. Timer1 stays unmasked, thus no source can give an IRQ.
+probe_read3_nowd:
+    ldr r0, =TIMER1_BASE
+    mov r1, #0
+    str r1, [r0, #8]
+    mov r5, #0x08
+    ldr r6, =FLASH1_BASE
+    b probe_wram_read3
+
+@ Probe 63. LDMIA r5!,{r5-r9} from block3_end, where the fifth word is after the app. The base is the
+@ first register of the list. Row 2: r5 at the abort. Row 3: r6. Row 4: r9 (EEEEEEEE if the aborted
+@ load does not write it).
+probe_ldm_base_abort:
+    ldr r0, =KERNEL_DABT_SLOT
+    ldr r1, =ldm_base_abort_handler
+    str r1, [r0]
+    ldr r5, =block3_end
+    ldr r6, =0xEEEEEEEE
+    mov r7, r6
+    mov r8, r6
+    mov r9, r6
+    ldmia r5!, {r5, r6, r7, r8, r9}
+    mov r0, #1                          @ no abort
+    mov r1, r5
+    mov r2, r6
+    mov r3, r9
+    b probe_finish
+ldm_base_abort_handler:
+    mov r2, r5                          @ row 2
+    mov r3, r6                          @ row 3
+    mov r1, r9                          @ row 4
+    mov r0, #5
+    b probe_trap_tail
+    .ltorg
+
+@ Probe 64. LDR r6,[r5],#4 with r5 = APP_END: a post-indexed load with writeback that causes a data
+@ abort. Row 2: r5 at the abort minus APP_END (0: no writeback). Row 3: r6 (EEEEEEEE if the load does
+@ not write it). Row 4 is 0.
+probe_ldr_wb_abort:
+    ldr r0, =KERNEL_DABT_SLOT
+    ldr r1, =ldr_wb_abort_handler
+    str r1, [r0]
+    ldr r5, =APP_END
+    ldr r6, =0xEEEEEEEE
+    ldr r6, [r5], #4
+    mov r0, #1                          @ no abort
+    mov r1, r5
+    mov r2, r6
+    mov r3, #0
+    b probe_finish
+ldr_wb_abort_handler:
+    ldr r12, =APP_END
+    sub r2, r5, r12                     @ row 2
+    mov r3, r6                          @ row 3
+    mov r1, #0                          @ row 4
+    mov r0, #5
+    b probe_trap_tail
+    .ltorg
+
+@ Probe 65. A Thumb LDMIA r4!,{r0-r2} from APP_END - 8, where the third word is after the app. Row
+@ 2: r4 at the abort minus the base. Row 3: r1. Row 4: r2 (EEEEEEEE if the aborted load does not
+@ write it).
+probe_thumb_ldm_abort:
+    ldr r0, =KERNEL_DABT_SLOT
+    ldr r1, =thumb_ldm_abort_handler
+    str r1, [r0]
+    ldr r4, =APP_END - 8
+    ldr r2, =0xEEEEEEEE
+    ldr r3, =thumb_ldmia_abort + 1
+    adr lr, 1f
+    bx r3
+1:  mov r0, #1                          @ no abort
+    mov r1, r4
+    mov r3, r2
+    mov r2, r1
+    b probe_finish
+thumb_ldm_abort_handler:
+    mov r3, r1                          @ row 3
+    mov r1, r2                          @ row 4
+    ldr r12, =APP_END - 8
+    sub r2, r4, r12                     @ row 2
+    mov r0, #5
+    b probe_trap_tail
+    .ltorg
+
+@ Probe 66. A Thumb POP {r0-r2} with SP = APP_END - 8, where the third word is after the app. Row 2:
+@ the SP of User mode at the abort minus APP_END - 8. Row 3: r1. Row 4: r2 (EEEEEEEE if the aborted
+@ load does not write it). probe_finish loads the SP of the probe again.
+probe_thumb_pop_abort:
+    ldr r0, =KERNEL_DABT_SLOT
+    ldr r1, =thumb_pop_abort_handler
+    str r1, [r0]
+    ldr r2, =0xEEEEEEEE
+    ldr sp, =APP_END - 8
+    ldr r3, =thumb_pop_abort + 1
+    adr lr, 1f
+    bx r3
+1:  mov r0, #1                          @ no abort
+    mov r1, #0
+    mov r3, r2
+    mov r2, #0
+    b probe_finish
+thumb_pop_abort_handler:
+    ldr r12, =WRAM_CPU_DATA + 8
+    stmia r12, {sp}^                    @ the SP of User mode
+    nop
+    ldr r12, [r12]
+    mov r3, r1                          @ row 3
+    mov r1, r2                          @ row 4
+    ldr r2, =APP_END - 8
+    sub r2, r12, r2                     @ row 2
+    mov r0, #5
+    b probe_trap_tail
+    .ltorg
+
+@ The Thumb code of probes 5D, 5E, 65, and 66.
+    .thumb
+    .align 2
+thumb_fetch_loop:                       @ r2 = the iterations. MOV r8,r8 changes no register.
+1:  mov r8, r8
+    mov r8, r8
+    mov r8, r8
+    mov r8, r8
+    subs r2, #1
+    bne 1b
+    bx lr
+    .align 2
+thumb_fetch_loop_end:
+thumb_ldmia_abort:
+    ldmia r4!, {r0, r1, r2}
+    bx lr
+thumb_pop_abort:
+    pop {r0, r1, r2}
+    bx lr
+    .align 2
+    .arm
+
+@ ---------------------------------------------------------------------------------------------
+@ Mode 22 of screen 13 (16). The number of instructions that the interrupted code executes after a
+@ request. The mode writes a sequence to WRAM_SCAN_CODE: an LDR of the Timer1 count to r9, then
+@ IRQ_COUNT_ADDS ADDs of 1 to r8, then a wait for r7. Timer1 at /2 with IRQ_COUNT_PERIOD expires in
+@ the ADDs, and its IRQ goes to irq_seq_handler, in KERNEL_IRQ_SLOT. The handler records r8 and the
+@ count, and it stops Timer1:
+@   Row 1: the Timer1 count at the first instruction of the sequence.
+@   Row 2: the number of ADDs before the entry of the handler.
+@   Row 3: the Timer1 count at the entry of the handler.
+@   Row 4: IRQ_COUNT_PERIOD.
+@ Each ADD takes 1 cycle in WRAM, and each Timer1 tick is 2 cycles.
+stop_test_irq_count:
+    push {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    ldr r0, =WRAM_SCAN_CODE
+    ldr r1, =0xE59C9004                 @ LDR r9, [r12, #4]
+    str r1, [r0], #4
+    ldr r1, =0xE2888001                 @ ADD r8, r8, #1
+    mov r2, #IRQ_COUNT_ADDS
+1:  str r1, [r0], #4
+    subs r2, r2, #1
+    bne 1b
+    ldr r1, =0xE3570000                 @ CMP r7, #0
+    str r1, [r0], #4
+    ldr r1, =0x0AFFFFFD                 @ BEQ to the CMP
+    str r1, [r0], #4
+    ldr r1, =0xE12FFF1E                 @ BX LR
+    str r1, [r0]
+
+    ldr r4, =INTC_BASE
+    mvn r0, #0
+    str r0, [r4, #0xC]                  @ mask each source
+    str r0, [r4, #0x10]                 @ and acknowledge it
+    mov r5, #KERNEL_IRQ_SLOT
+    ldr r6, [r5]                        @ keep the IRQ handler of the kernel
+    ldr r0, =irq_seq_handler
+    str r0, [r5]
+    ldr r12, =TIMER1_BASE
+    ldr r0, [r12]                       @ keep Timer1
+    ldr r1, [r12, #8]
+    push {r0, r1}
+    mov r0, #0
+    str r0, [r12, #8]
+    mov r0, #IRQ_COUNT_PERIOD
+    str r0, [r12]
+    mov r7, #0
+    mov r8, #0
+    mvn r9, #0
+    mvn r10, #0
+    mvn r11, #0
+    ldr r0, =INT_TIMER1_BIT             @ unmask only Timer1
+    str r0, [r4, #8]
+    mov r0, #EXP8_TIMER_CTRL            @ /2, enable: the count is the period
+    str r0, [r12, #8]
+    ldr r3, =WRAM_SCAN_CODE
+    adr lr, 2f
+    bx r3
+2:  mvn r0, #0
+    str r0, [r4, #0xC]                  @ mask and acknowledge each source
+    str r0, [r4, #0x10]
+    str r6, [r5]                        @ the IRQ handler of the kernel again
+    pop {r0, r1}
+    mov r2, #0
+    str r2, [r12, #8]
+    str r0, [r12]
+    str r1, [r12, #8]
+    ldr r0, =WRAM_STOP_M13
+    str r9, [r0]                        @ row 1
+    str r11, [r0, #4]                   @ row 2
+    str r10, [r0, #8]                   @ row 3
+    mov r1, #IRQ_COUNT_PERIOD
+    str r1, [r0, #12]                   @ row 4
+    pop {r4, r5, r6, r7, r8, r9, r10, r11, lr}
+    bx lr
+    .ltorg
+
+@ The IRQ handler of mode 22, for KERNEL_IRQ_SLOT. In IRQ mode, r0 to r12 are the registers of the
+@ interrupted code: r4 = INTC_BASE, r8 = the ADDs, and r12 = TIMER1_BASE.
+irq_seq_handler:
+    ldr r10, [r12, #4]                  @ the count at the entry
+    mov r11, r8                         @ the ADDs before the entry
+    mov r7, #0
+    str r7, [r12, #8]                   @ stop Timer1: no second request
+    mvn r7, #0
+    str r7, [r4, #0x10]                 @ acknowledge each pending source
+    mov r7, #1                          @ the sequence can end
+    subs pc, lr, #4
+
 @ The last 16 bytes of the app (see link.ld): the data of probe 34, and the Thumb code of probe 36,
-@ which runs into 0x02006000.
+@ which runs into APP_END.
     .section .block3_end, "ax"
 block3_end:
     .word 0x11111111, 0x22222222

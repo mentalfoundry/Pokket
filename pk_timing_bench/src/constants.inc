@@ -256,6 +256,9 @@
 .equ LOOP_N, 30000
 
 .equ FLASH1_BASE, 0x02000000
+@ The first address after the blocks of the app. An access there causes an abort (probes 12, 13,
+@ and 33 to 36 of screen 29).
+.equ APP_END, FLASH1_BASE + BLOCKS * 0x2000
 
 @ Screen 15 (experiment 13): when does the COM block raise its interrupt,
 @ relative to the byte? See run_com_capture and com_auto_run in experiments.s,
@@ -360,7 +363,7 @@
 .equ WRAM_PROBE_T1,          0x640
 @ 8 words: the WRAM copy of the probe target. See probe_pad in cpu.s.
 .equ WRAM_PROBE_PAD,         0x650
-.equ PROBE_COUNT,            91
+.equ PROBE_COUNT,            103
 @ The flash control registers: +0 (the command and status), +4, +8 (F_BANK_FLG), +0xC (F_WAIT1),
 @ +0x10 (F_WAIT2), and +0x100 (F_BANK_VAL, 16 words). See probes 23 to 2B in cpu.s.
 .equ FLASH_CTRL_BASE,        0x06000000
@@ -393,7 +396,7 @@
 @ The selected mode of screen 13 (0 to STOP_MODE_COUNT - 1). Up selects the next mode, and Down
 @ runs it. See stop_buttons in cpu.s.
 .equ WRAM_STOP_MODE,         0x694
-.equ STOP_MODE_COUNT,        22
+.equ STOP_MODE_COUNT,        23
 @ 4 words: the four rows of mode 1, the masked mode. See stop_test_masked in cpu.s.
 .equ WRAM_STOP_MASKED,       0x698
 @ 4 words each: the four rows of modes 2, 3, and 4. See stop_test_instr and stop_test_capture.
@@ -431,6 +434,12 @@
 @ The window of modes 20 and 21 of screen 13: 25000 Timer0 ticks at /32, which is 200 ms at
 @ CLK_MODE 7. See stop_test_ir_start in cpu.s.
 .equ IR_START_WINDOW,        25000
+@ Mode 22 of screen 13: the ADDs of the WRAM sequence, and the Timer1 period at /2. The period puts
+@ the expiry in the ADDs. See stop_test_irq_count in cpu.s.
+.equ IRQ_COUNT_ADDS,         60
+.equ IRQ_COUNT_PERIOD,       16
+@ The BIOS ROM. Probe 5F reads it.
+.equ BIOS_BASE,              0x04000000
 @ The page that probe 57 shows next. See probe_scan_show in cpu.s.
 .equ WRAM_SCAN_PAGE,         0x758
 @ Probes 53 to 56: the scan code runs from the COM capture table, and the results go to the
