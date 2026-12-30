@@ -92,13 +92,16 @@ typedef struct {
    - INT_RESPONSE_DELAY_CYCLES: the CPU executes instructions for this number of cycles or more after
      the request is due, and then it takes the interrupt.
    - INT_ENTRY_EXTRA_CYCLES: the entry takes this number of cycles more than its 2 fetches.
-   The two values agree with the measured values of those modes and of screen 7. They are a fit to
-   those measurements, not a model of the circuit. The time starts when the line becomes asserted.
+   The two values are a fit to those modes, to modes 14 and 22, and to screen 7, with the cycle of
+   each timer access (bus_sync_timers in memory.c) and TIMER_START_DELAY_CYCLES (timer.h). They are
+   not a model of the circuit. Mode 22 interrupts a sequence of 1-cycle ADDs in WRAM, thus it gives
+   the delay to 1 cycle. The time starts when the line becomes asserted, and for a timer at the cycle
+   of the expiry (arm7tdmi_start_wait).
    A line that stays asserted, for example while ACTION stays down, gets no new delay at the return
    of the handler, and a wake from a clock stop takes a request immediately. On real hardware, the
    CPU executes only the handler while ACTION stays down after a wake (modes 2 and 3 of screen 13).
    See psemu_run. */
-#define INT_RESPONSE_DELAY_CYCLES 6u
+#define INT_RESPONSE_DELAY_CYCLES 4u
 #define INT_ENTRY_EXTRA_CYCLES 2u
 
 /* A data abort takes this number of cycles more than the cycles of its fetch and of its aborted
@@ -127,6 +130,11 @@ void arm7tdmi_reset(arm7tdmi_t *cpu, uint32_t reset_vector);
    A step that is halted, or that has an unimplemented-opcode fault,
    returns 1. Nothing real executes in that condition. */
 uint32_t arm7tdmi_step(arm7tdmi_t *cpu);
+
+/* Starts the response wait of each request line that is asserted and has not waited yet, at `cycles`
+   before the end of the last step. The run loop in psemu.c gives the cycles after the expiry of a
+   timer in that step. See INT_RESPONSE_DELAY_CYCLES. */
+void arm7tdmi_start_wait(arm7tdmi_t *cpu, uint32_t cycles);
 
 /* Diagnostic hook: the PC of the instruction that executes at this time.
    arm7tdmi_step writes this value at the start of each step.

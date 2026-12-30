@@ -77,6 +77,12 @@ typedef struct psemu_bus {
        cost of that step. See "Memory access timing" in
        docs/hardware-notes.md. */
     uint32_t pending_cycles;
+    /* The cycles of the current step that the timers already counted. An access to the timers or to
+       the interrupt controller during a step first advances the timers to the cycle of that access.
+       The run loop in psemu.c then advances them by the remaining cycles of the step, and sets this
+       value to 0. step_active is 1 only during arm7tdmi_step. See bus_sync_timers in memory.c. */
+    uint32_t timer_synced;
+    uint32_t step_active;
     /* A count of each write, and of each read outside RAM, BIOS, flash data, VRAM, the interrupt
        controller, and the COM block except COM_DATA. Those read a value that only a write, a host
        input or a device event can change, and the idle-loop skip stops before each of those (see

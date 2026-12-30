@@ -279,6 +279,8 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
     cpu->trace_pos++;
     cpu->total_steps++;
     cpu->bus->pending_cycles = 0;
+    cpu->bus->timer_synced = 0;
+    cpu->bus->step_active = 1;
     {
         /* Each request line counts the cycles that it stays asserted, also while the CPSR masks it.
            The CPU takes the interrupt when the CPSR permits it and the line has waited
@@ -340,7 +342,20 @@ uint32_t arm7tdmi_step(arm7tdmi_t *cpu) {
         if (irq_line && cpu->irq_wait < INT_RESPONSE_DELAY_CYCLES) {
             cpu->irq_wait += cycles;
         }
+        cpu->bus->step_active = 0;
         return cycles;
+    }
+}
+
+void arm7tdmi_start_wait(arm7tdmi_t *cpu, uint32_t cycles) {
+    if (cycles > INT_RESPONSE_DELAY_CYCLES) {
+        cycles = INT_RESPONSE_DELAY_CYCLES;
+    }
+    if (cpu->fiq_wait == 0u && intc_fiq_asserted(cpu->bus->intc)) {
+        cpu->fiq_wait = cycles;
+    }
+    if (cpu->irq_wait == 0u && intc_irq_asserted(cpu->bus->intc)) {
+        cpu->irq_wait = cycles;
     }
 }
 

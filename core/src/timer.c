@@ -13,6 +13,8 @@ void timer_init(psemu_timer_t *timer) {
         timer->timers[i].control = 0;
         timer->timers[i].cycle_accumulator = 0;
     }
+    timer->expired = 0;
+    timer->since_expiry = 0;
 }
 
 /* Bits 0-1 of control: 0 or 3 gives /2, 1 gives /32, and 2 gives /512.
@@ -44,7 +46,12 @@ uint8_t timer_read8(psemu_timer_t *timer, uint32_t offset) {
         value = timer->timers[index].period;
         break;
     case 1:
+        /* Before the first tick after an enable, count is period + 1, and a read gives the period.
+           A timer that stops in that time also gives the period (probe 22). See timer_write8. */
         value = timer->timers[index].count;
+        if (value == (timer->timers[index].period & TIMER_REG_MASK) + 1u) {
+            value--;
+        }
         break;
     case 2:
         value = timer->timers[index].control;
@@ -84,8 +91,11 @@ void timer_write8(psemu_timer_t *timer, uint32_t offset, uint8_t value) {
            This agrees with the timer-start logic of this emulator, which executes again at each
            control write.
            Discard any incomplete divisor progress. Thus a mode change or an enable change starts
-           at a clean edge. */
-        timer->timers[index].cycle_accumulator = 0;
+           at a clean edge. The control bits are in the low byte. A 32-bit store writes that byte
+           first, and the writes of the other bytes do not start the prescaler again. */
+        if (shift == 0u) {
+            timer->timers[index].cycle_accumulator = 0;
+        }
         /* When this code arms a timer, the timer loads its counter from PERIOD. The timer-set helper
            of a real IR app writes only PERIOD and then CONTROL. It never writes COUNT. That helper
            disables the timer, writes the period, and enables the timer again. See the routine that
@@ -94,8 +104,14 @@ void timer_write8(psemu_timer_t *timer, uint32_t offset, uint8_t value) {
            value. Then each interval that the app measures is incorrect.
            A disassembly of that helper confirms this. The arithmetic of the receive handler also
            confirms it: the handler reads the elapsed time as (armed period - current count). */
-        if (!was_enabled && (timer->timers[index].control & TIMER_CTRL_ENABLE)) {
-            timer->timers[index].count = timer->timers[index].period & TIMER_REG_MASK;
+        /* The timer starts TIMER_START_DELAY_CYCLES (timer.h) after the enable. count is period + 1
+           at the enable, and the divisor progress is TIMER_START_DELAY_CYCLES short of one tick.
+           Thus the first tick, at that delay, gives the period, and the next ticks then decrease the
+           count at the usual rate. A read gives the period before the first tick. */
+        if (shift == 0u && !was_enabled && (timer->timers[index].control & TIMER_CTRL_ENABLE)) {
+            timer->timers[index].count = (timer->timers[index].period & TIMER_REG_MASK) + 1u;
+            timer->timers[index].cycle_accumulator =
+                timer_divisor(timer->timers[index].control) - TIMER_START_DELAY_CYCLES;
         }
         return;
     }
@@ -111,6 +127,9 @@ void timer_tick(psemu_timer_t *timer, struct intc *intc, uint32_t cycles) {
     static const uint32_t int_lines[TIMER_COUNT] = {INT_TIMER0, INT_TIMER1, INT_TIMER2};
     uint32_t i;
 
+    if (timer->expired) {
+        timer->since_expiry = cycles > UINT32_MAX - timer->since_expiry ? UINT32_MAX : timer->since_expiry + cycles;
+    }
     for (i = 0; i < TIMER_COUNT; i++) {
         single_timer_t *t = &timer->timers[i];
         uint32_t divisor;
@@ -143,7 +162,14 @@ void timer_tick(psemu_timer_t *timer, struct intc *intc, uint32_t cycles) {
            A reload after exactly `count` ticks expires one tick early. */
         while (ticks > 0) {
             if (ticks > t->count) {
+                /* The cycles of this call after the tick of the expiry. */
+                uint32_t after;
                 ticks -= t->count + 1u;
+                after = ticks * divisor + t->cycle_accumulator;
+                if (!timer->expired || after < timer->since_expiry) {
+                    timer->since_expiry = after;
+                }
+                timer->expired = 1;
                 t->count = t->period & TIMER_REG_MASK;
                 intc_set_line(intc, int_lines[i], 1);
             } else {

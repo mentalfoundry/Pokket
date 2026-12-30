@@ -377,7 +377,7 @@ This emulator gives `00000001`, `00010001`, `00020002`, and `00000000` in both m
 | 3 | the Timer1 count at the entry of the handler |
 | 4 | the period, `0x10` |
 
-With the same row 1, each `ADD` of row 2 more than this emulator is 1 cycle more between the expiry and the interrupt entry. Row 3 also includes the entry and the load of the vector. This emulator gives `00000009`, `00000015`, `00000008`, and `00000010`, with the response delay of `INT_RESPONSE_DELAY_CYCLES` (6) and the entry of `INT_ENTRY_EXTRA_CYCLES` (2) in `core/src/cpu.h`.
+With the same row 1, each `ADD` of row 2 more than this emulator is 1 cycle more between the expiry and the interrupt entry. Row 3 also includes the entry and the load of the vector. This emulator gives `0000000A`, `00000017`, `00000008`, and `00000010`, with the response delay of `INT_RESPONSE_DELAY_CYCLES` (4) and the entry of `INT_ENTRY_EXTRA_CYCLES` (2) in `core/src/cpu.h`.
 
 **Mode 5, the hold bit of a held button.** This mode does not write `CLK control`. **Press DOWN, and keep it down for approximately 2 seconds, then release it.** That press starts the mode, and the mode reads the interrupt controller while DOWN is still down. It masks each source, thus no interrupt occurs. Each row is the hold register (the high 4 digits) and the status register (the low 4 digits). DOWN is `0008` in each register.
 

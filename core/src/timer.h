@@ -47,6 +47,16 @@ struct intc;
    See test_timer_registers_are_16_bit. */
 #define TIMER_REG_MASK 0xFFFFu
 
+/* A timer starts this number of cycles after the write that enables it. On real hardware, at /2,
+   Timer1 starts 2 to 4 cycles later against the code than a timer that counts from the enable
+   (screen 13 of pk_timing_bench, mode 22, with the cycle of each access in bus_sync_timers in
+   memory.c). A rearm of Timer2 with a disable and an enable adds 1 to 2 ticks more to each period
+   than a model with no delay (mode 14). A delay of one full tick at /32 or /512 moves reads that
+   agree with real hardware with no delay (screen 5, and modes 2, 6, 7, 10, and 11 of screen 13).
+   Thus the delay is a number of cycles, and not one tick. The value must not be more than 2, the
+   smallest divisor. See timer_write8 in timer.c. */
+#define TIMER_START_DELAY_CYCLES 2u
+
 typedef struct {
     uint32_t period;
     uint32_t count;
@@ -61,6 +71,12 @@ typedef struct {
    the Windows jobs. */
 typedef struct timer {
     single_timer_t timers[TIMER_COUNT];
+    /* expired is 1 after an expiry of a timer, and only the run loop in psemu.c sets it to 0, before
+       each step. since_expiry is then the cycles from the last expiry to the end of the last call of
+       timer_tick. The run loop uses them to start the response of the CPU at the cycle of the
+       expiry. They have a meaning only during one step, thus the saved state does not hold them. */
+    uint32_t expired;
+    uint32_t since_expiry;
 } psemu_timer_t;
 
 void timer_init(psemu_timer_t *timer);

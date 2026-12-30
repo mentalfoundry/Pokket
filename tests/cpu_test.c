@@ -912,6 +912,7 @@ static void test_timer_and_irq(void) {
     psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x8, TIMER_CTRL_ENABLE);
     ps->intc.enable |= INT_TIMER0;
     assert(psemu_bus_read32(&ps->bus, PSEMU_TIMER_BASE + 0x0) == 10u);
+    timer_tick(&ps->timer, &ps->intc, TIMER_START_DELAY_CYCLES); /* the start: count gives the period */
 
     timer_tick(&ps->timer, &ps->intc, 10u);
     assert(!intc_irq_asserted(&ps->intc)); /* fewer than `period` /2-divided ticks: no expiry yet */
@@ -977,6 +978,7 @@ static void test_fiq_delivery_and_priority(void) {
     psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x24, 10u); /* count */
     psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x28, TIMER_CTRL_ENABLE);
     ps->intc.enable |= INT_TIMER2;
+    timer_tick(&ps->timer, &ps->intc, TIMER_START_DELAY_CYCLES); /* the start: count gives the period */
     timer_tick(&ps->timer, &ps->intc, 10u);
     assert(!intc_fiq_asserted(&ps->intc));
     timer_tick(&ps->timer, &ps->intc, 10u);
@@ -1032,7 +1034,7 @@ static void test_fiq_takes_priority_over_irq(void) {
     psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x8, TIMER_CTRL_ENABLE);
     ps->intc.enable |= INT_TIMER0;
 
-    timer_tick(&ps->timer, &ps->intc, 4u);
+    timer_tick(&ps->timer, &ps->intc, TIMER_START_DELAY_CYCLES + 4u);
     assert(intc_fiq_asserted(&ps->intc));
     assert(intc_irq_asserted(&ps->intc));
 
@@ -1058,20 +1060,23 @@ static void test_timer_clock_divisor(void) {
        version of timer_tick did not use this field. It decreased count by the
        raw cycles directly, which makes this timer expire 16 times too
        frequently against the /2 condition. period and count are 1, and the
-       real period is P+1 selected ticks (see timer.c). Thus an expiry needs
-       two /32 ticks, which is 64 raw cycles. This test confirms the divisor.
-       Without the divisor, the timer expires in the first few raw cycles. */
+       real period is P+1 selected ticks (see timer.c), after a start of
+       TIMER_START_DELAY_CYCLES. Thus the expiry comes at 2 + 64 raw cycles.
+       This test confirms the divisor. Without the divisor, the timer expires
+       in the first few raw cycles. */
     psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x0, 1u); /* period */
     psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x4, 1u); /* count */
     psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x8, TIMER_CTRL_ENABLE | 1u); /* /32, enabled */
     ps->intc.enable |= INT_TIMER0;
 
-    timer_tick(&ps->timer, &ps->intc, 31u);
-    assert(!intc_irq_asserted(&ps->intc)); /* one short of a full /32 tick: no tick has even elapsed */
+    timer_tick(&ps->timer, &ps->intc, TIMER_START_DELAY_CYCLES + 31u);
+    assert(!intc_irq_asserted(&ps->intc)); /* the start, then one short of a full /32 tick */
     timer_tick(&ps->timer, &ps->intc, 1u);
-    assert(!intc_irq_asserted(&ps->intc)); /* the 32nd raw cycle completes tick 1: count hits 0, not yet an expiry */
-    timer_tick(&ps->timer, &ps->intc, 32u);
-    assert(intc_irq_asserted(&ps->intc)); /* tick 2 reloads and fires */
+    assert(!intc_irq_asserted(&ps->intc)); /* tick 1: count gets to 0, no expiry yet */
+    timer_tick(&ps->timer, &ps->intc, 31u);
+    assert(!intc_irq_asserted(&ps->intc));
+    timer_tick(&ps->timer, &ps->intc, 1u);
+    assert(intc_irq_asserted(&ps->intc)); /* tick 2 reloads and expires */
 
     psemu_destroy(ps);
     printf("test_timer_clock_divisor OK\n");
@@ -1095,7 +1100,7 @@ static void test_timer_registers_are_16_bit(void) {
     /* Enabling reloads count from the masked period, so a timer armed this way expires on
        the real 851-tick schedule rather than never. */
     psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x28, TIMER_CTRL_ENABLE);
-    assert(ps->timer.timers[2].count == 0x0353u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_TIMER_BASE + 0x24) == 0x0353u);
 
     /* The reload at an expiry also uses the mask. Thus a state from the older
        32-bit model becomes correct. It does not stay at a very large
@@ -1108,6 +1113,45 @@ static void test_timer_registers_are_16_bit(void) {
 
     psemu_destroy(ps);
     printf("test_timer_registers_are_16_bit OK\n");
+}
+
+static void test_timer_starts_after_a_delay(void) {
+    /* A timer starts TIMER_START_DELAY_CYCLES after the enable, and a read gives the period until
+       then (screen 13 of pk_timing_bench, modes 14 and 22). At /2, the delay is one tick. */
+    psemu_t *ps = make_arm_cpu();
+    psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x10, 3u);               /* Timer1 period */
+    psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x18, TIMER_CTRL_ENABLE); /* /2, enable */
+    assert(psemu_bus_read32(&ps->bus, PSEMU_TIMER_BASE + 0x14) == 3u);
+    assert(timer_cycles_to_next_reload(&ps->timer) == TIMER_START_DELAY_CYCLES + 2u * (3u + 1u));
+    timer_tick(&ps->timer, &ps->intc, TIMER_START_DELAY_CYCLES);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_TIMER_BASE + 0x14) == 3u);
+    timer_tick(&ps->timer, &ps->intc, 2u);
+    assert(psemu_bus_read32(&ps->bus, PSEMU_TIMER_BASE + 0x14) == 2u);
+    timer_tick(&ps->timer, &ps->intc, 2u * 3u + 1u);
+    assert(ps->timer.expired && ps->timer.since_expiry == 1u); /* the expiry, 1 cycle before the end */
+    assert(psemu_bus_read32(&ps->bus, PSEMU_TIMER_BASE + 0x14) == 3u);
+    psemu_destroy(ps);
+    printf("test_timer_starts_after_a_delay OK\n");
+}
+
+static psemu_t *make_cpu_with_one_block_app(void);
+
+static void test_timer_read_at_the_cycle_of_the_access(void) {
+    /* An LDR of a count during a step gives the value at the cycle of the read, after the fetch.
+       The fetch from FLASH1 takes 2 cycles, thus the timer at /2 decreases one time before the read.
+       See bus_sync_timers in memory.c. */
+    psemu_t *ps = make_cpu_with_one_block_app();
+    psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x10, 100u);
+    psemu_bus_write32(&ps->bus, PSEMU_TIMER_BASE + 0x18, TIMER_CTRL_ENABLE);
+    timer_tick(&ps->timer, &ps->intc, TIMER_START_DELAY_CYCLES); /* the start: the count is 100 */
+    psemu_bus_write32(&ps->bus, PSEMU_FLASH2_BASE + 0x2000, 0xE5901004u); /* LDR r1, [r0, #4] */
+    ps->cpu.r[0] = PSEMU_TIMER_BASE + 0x10;
+    ps->cpu.r[15] = PSEMU_FLASH1_BASE;
+    arm7tdmi_step(&ps->cpu);
+    assert(ps->cpu.r[1] == 99u);
+    assert(ps->bus.timer_synced == 2u);
+    psemu_destroy(ps);
+    printf("test_timer_read_at_the_cycle_of_the_access OK\n");
 }
 
 static void test_timer_count_ignores_writes(void) {
@@ -3793,6 +3837,8 @@ int main(void) {
     test_timer_clock_divisor();
     test_timer_registers_are_16_bit();
     test_timer_count_ignores_writes();
+    test_timer_starts_after_a_delay();
+    test_timer_read_at_the_cycle_of_the_access();
     test_boot_ready_stub();
     test_clk_mode_scales_run_speed();
     test_run_returns_the_reference_time_that_ran();

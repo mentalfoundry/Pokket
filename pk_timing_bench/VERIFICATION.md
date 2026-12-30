@@ -22,12 +22,12 @@ Each value is the number of Timer0 ticks across 30000 iterations of a tight loop
 
 | Screen | What it compares | Hardware test | Hardware control | Emulator test | Emulator control | Hardware date |
 |---|---|---|---|---|---|---|
-| 1 | an ARM loop against a Thumb loop | `0x00002BF2` | `0x000019A3` | `0x00002BF2` | `0x000019A2` | 2026-07-31 |
+| 1 | an ARM loop against a Thumb loop | `0x00002BF2` | `0x000019A3` | `0x00002BF2` | `0x000019A3` | 2026-07-31 |
 | 2 | `FLASH_CTRL` against WRAM | `0x00002BF2` | `0x00002BF2` | `0x00002BF2` | `0x00002BF2` | 2026-07-31 |
 | 3 | a real BIOS ARM helper against a WRAM copy | `0x0000802D` | `0x00006A33` | `0x0000802D` | `0x00006A33` | 2026-07-31 |
 | 4 | a real BIOS Thumb helper against a WRAM copy | `0x0000B71B` | `0x0000B371` | `0x0000B71B` | `0x0000B371` | 2026-07-31 |
 
-Screens 2, 3, and 4 agree exactly. The control value of screen 1 is 1 tick apart, which is inside the jitter.
+Each screen agrees exactly. The emulator column of screen 1 is from a run on 2026-12-30.
 
 ## Screen 5: the raw Timer0 diagnostic
 
@@ -45,23 +45,23 @@ The sanity check for this screen is `(full_before − full_after) mod 65536`. Bo
 | Screen | What it measures | Hardware test | Hardware control | Emulator test | Emulator control | Hardware date |
 |---|---|---|---|---|---|---|
 | 6 | the Timer2 period behavior | `0x00003F90` | `0x00003F87` | `0x00003F91` | `0x00003F88` | 2026-07-31 |
-| 7 | the cost of one interrupt | `0x00002BF2` | `0x00002D56` | `0x00002BF2` | `0x00002D55` | 2026-07-31 |
+| 7 | the cost of one interrupt | `0x00002BF2` | `0x00002D56` | `0x00002BF2` | `0x00002D56` | 2026-07-31 |
 | 8 | the expiry-to-arm latency over IRQ | `0x00000FE4` | `0x000003F8` | `0x00000FE4` | `0x000003F8` | 2026-07-31 |
 | 9 | the write cost of `IRDA_DATA` against WRAM | `0x00002BF2` | `0x00002849` | `0x00002BF2` | `0x00002849` | 2026-07-31 |
-| 10 | the expiry-to-arm latency over FIQ | `0x00000FE4` | `0x000003F8` | `0x00000FE4` | `0x000003F8` | 2026-07-31 |
-| 11 | the same latency, with the full dispatch chain | `0x00000FE4` | `0x000003F8` | `0x00000FE3` | `0x000003F8` | 2026-07-31 |
+| 10 | the expiry-to-arm latency over FIQ | `0x00000FE4` | `0x000003F8` | `0x00000FE3` | `0x000003F8` | 2026-07-31 |
+| 11 | the same latency, with the full dispatch chain | `0x00000FE4` | `0x000003F8` | `0x00000FE4` | `0x000003F8` | 2026-07-31 |
 
 The control row of screens 8, 10, and 11 is the armed period, which is a constant that the app writes. That value is `0x3F8`, which is 1016. It is identical on both sides by construction.
 
-**The derived values of screen 7**, through `3200 * (1 - test/control)`: real hardware gives approximately 98 raw cycles for one interrupt. This emulator gives approximately 98 raw cycles. The emulator columns of screens 7 and 9 are from a run on 2026-12-24, with the response of the CPU to an interrupt (`INT_RESPONSE_DELAY_CYCLES` and `INT_ENTRY_EXTRA_CYCLES` in `core/src/cpu.h`).
+**The derived values of screen 7**, through `3200 * (1 - test/control)`: real hardware gives approximately 98 raw cycles for one interrupt. This emulator gives approximately 98 raw cycles. The emulator columns of screens 7 to 11 are from a run on 2026-12-30, with the response of the CPU to an interrupt (`INT_RESPONSE_DELAY_CYCLES` and `INT_ENTRY_EXTRA_CYCLES` in `core/src/cpu.h`).
 
 **The derived values of screens 8, 10, and 11**, through `top * 32 / 64 / 2` against an armed period of 1017 ticks:
 
 | Screen | Hardware effective period | Hardware latency | Emulator effective period | Emulator latency |
 |---|---|---|---|---|
 | 8 | 1017 | **0 ticks** | 1017 | 0 ticks |
-| 10 | 1017 | **0 ticks** | 1017 | 0 ticks |
-| 11 | 1017 | **0 ticks** | 1016.75 | 0 ticks, within the jitter |
+| 10 | 1017 | **0 ticks** | 1016.75 | 0 ticks, within the jitter |
+| 11 | 1017 | **0 ticks** | 1017 | 0 ticks |
 
 The period is 1017, and not 1016, because a timer that is armed with P runs P+1 ticks. See screen 6.
 
@@ -189,13 +189,13 @@ On real hardware, the bar goes away by itself approximately 1 second after the s
 |---|---|---|---|---|---|
 | Real hardware, six runs | `0x00000FE3` to `0x00000FE4` | `0x000010A7` to `0x000010AC` | none | none | 2026-12-16 |
 | Real hardware, four runs | `0x00000FE4` | `0x000010A8` or `0x000010AC` | `0x000003D6` or `0x000003D4` | `0x000003C7` or `0x000003C6` | 2026-12-17 |
-| This emulator | `0x00000FE4` | `0x000010A0` | `0x000003D5` | `0x000003C6` | 2026-12-24 |
+| This emulator | `0x00000FE4` | `0x000010A8` | `0x000003D4` | `0x000003C5` | 2026-12-30 |
 
-On real hardware, the rearm method adds 49 to 50 Timer2 ticks to each period, (row 2 - row 1) / 4. It does not add the `184` of the serial-carrying app. Row 1 agrees with this emulator, and row 2 changes from run to run in a range of 6 Timer0 ticks. This emulator adds 47 ticks to each period. At /2, each Timer2 tick is 2 CPU cycles. Modes 17 to 19 give the cause of the remaining difference to the time of an interrupt entry (see below), and this emulator models that time with a fit to those modes. Rows 3 and 4 divide that time. Each run on real hardware gives one of two sets of rows, 2 ticks apart, and the two sets alternate:
+On real hardware, the rearm method adds 49 to 50 Timer2 ticks to each period, (row 2 - row 1) / 4. It does not add the `184` of the serial-carrying app. Row 1 agrees with this emulator, and row 2 changes from run to run in a range of 6 Timer0 ticks. This emulator adds 49 ticks to each period. At /2, each Timer2 tick is 2 CPU cycles. Modes 17 to 19 and 22 give the time of an interrupt entry (see below), and this emulator models that time with a fit to those modes and to this mode. Rows 3 and 4 divide that time. Each run on real hardware gives one of two sets of rows, 2 ticks apart, and the two sets alternate:
 
 | | Real hardware | This emulator |
 |---|---|---|
-| From the expiry to the entry of the handler, 1016 - row 3 | 34 or 36 ticks | 31 ticks |
+| From the expiry to the entry of the handler, 1016 - row 3 | 34 or 36 ticks | 36 ticks |
 | From the entry to the disable, row 3 - row 4 | 15 or 14 ticks | 15 ticks |
 
 Thus the handler takes the same time on real hardware and in this emulator. Real hardware takes 3 to 5 more Timer2 ticks before the entry of the handler, in the FIQ entry or in the FIQ vector handler of the kernel. This mode does not divide those two parts. The remaining 1 to 3 ticks of the difference are in the disable and the enable, or in the jitter.
@@ -250,18 +250,18 @@ This emulator gives the idle `STATUS` bit at the first sample in each run, which
 |---|---|---|---|---|---|
 | Real hardware, approximately half of the runs | `0x0000000B` | `0x00000017` | `0x00000009` | `0x00000010` | 2026-12-30 |
 | Real hardware, the other runs | `0x0000000A` | `0x00000016` | `0x00000009` | `0x00000010` | 2026-12-30 |
-| This emulator | `0x00000009` | `0x00000015` | `0x00000008` | `0x00000010` | 2026-12-30 |
+| This emulator | `0x0000000A` | `0x00000017` | `0x00000008` | `0x00000010` | 2026-12-30 |
 
 - **The phase of the /2 prescaler against the code changes from one run to the next.** Row 1 is 10 or 11 on real hardware, with approximately the same number of runs for each value.
 - **The number of `ADD`s follows row 1 one for one.** Row 2 minus row 1 is 12 in each result, on real hardware and in this emulator. The two results agree with one fixed response delay and a phase of the prescaler that is 1 cycle different between them.
-- **This emulator advances each timer after each full instruction.** The instruction that enables Timer1 thus counts all of its cycles after the enable, and an `LDR` of the count gives the value at the start of the instruction, before its fetch. Each of these offsets is 1 to 4 cycles, the same size as the differences of rows 1 to 3. Thus this mode does not give a new value of `INT_RESPONSE_DELAY_CYCLES`. Row 1 shows that real hardware starts Timer1 2 to 4 cycles later against the code than this emulator does.
+- **The response of the CPU to an interrupt.** Each `ADD` takes 1 cycle, thus row 2 gives the time from the expiry to the entry to 1 cycle. This mode needs a model with the cycle of each timer access inside an instruction. A model that advances each timer only after each full instruction counts all the cycles of the enable instruction after the enable, and an `LDR` of the count then gives the value before its fetch. Each of these offsets is 1 to 4 cycles, the same size as the differences of rows 1 to 3. This emulator advances the timers to the cycle of each access (`bus_sync_timers` in `core/src/memory.c`), and the response delay starts at the cycle of the expiry. With that model, row 1 needs a start of Timer1 2 cycles after the enable (`TIMER_START_DELAY_CYCLES` in `core/src/timer.h`). A fit of `INT_RESPONSE_DELAY_CYCLES` and `INT_ENTRY_EXTRA_CYCLES` to this mode, to modes 14 and 17 to 19, and to screen 7 gives 4 and 2. With those values, this emulator gives rows 1 and 2 of this mode in the range of real hardware, and row 3 1 tick under it.
 
 **Mode 17, the FIQ without the kernel.** Rows 1 and 2 are the Timer2 count at the entry of the handler and before the disable, with the handler in the FIQ slot and in FLASH1. Rows 3 and 4 are the same, with the handler in WRAM.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
 | Real hardware, three runs | `0x000003EB` | `0x000003E1` or `0x000003E2` | `0x000003ED` or `0x000003EF` | `0x000003E6` or `0x000003E8` | 2026-12-23 |
-| This emulator | `0x000003EB` | `0x000003E1` | `0x000003EF` | `0x000003E8` | 2026-12-24 |
+| This emulator | `0x000003EB` | `0x000003E1` | `0x000003EE` | `0x000003E7` | 2026-12-30 |
 
 The Timer2 ticks from the expiry, 1016 - each row:
 
@@ -269,8 +269,8 @@ The Timer2 ticks from the expiry, 1016 - each row:
 |---|---|---|
 | To the entry, handler in FLASH1 | 13 | 13 |
 | To the disable, handler in FLASH1 | 22 or 23 | 23 |
-| To the entry, handler in WRAM | 9 or 11 | 9 |
-| To the disable, handler in WRAM | 16 or 18 | 16 |
+| To the entry, handler in WRAM | 9 or 11 | 10 |
+| To the disable, handler in WRAM | 16 or 18 | 17 |
 
 With no kernel code, real hardware gets to the entry of the handler 4 to 6 Timer2 ticks after the model of this emulator with no response delay, approximately 8 to 12 CPU cycles. The values above are with the response delay of `core/src/cpu.h`. Through the kernel (mode 14), the difference is 3 to 5 ticks. The time from the entry to the disable is the same on real hardware and in this emulator. Thus the FIQ vector handler of the kernel does not give the difference. It is in the time from the expiry of Timer2 to the first instruction of the handler: the time for the CPU to see the FIQ, the FIQ entry, and the `LDR PC` of the vector at `0x1C`. This mode does not divide those parts.
 
@@ -279,18 +279,18 @@ With no kernel code, real hardware gets to the entry of the handler 4 to 6 Timer
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
 | Real hardware, three runs | `0x000003F1` or `0x000003EE` | `0x000003EA` or `0x000003E7` | `0x000003ED` or `0x000003EF` | `0x000003E6` or `0x000003E8` | 2026-12-24 |
-| This emulator | `0x000003F0` | `0x000003E9` | `0x000003EF` | `0x000003E8` | 2026-12-24 |
+| This emulator | `0x000003EE` | `0x000003E7` | `0x000003EE` | `0x000003E7` | 2026-12-30 |
 
-Each run on real hardware gives one of the two sets of rows. In Timer2 ticks from the expiry, the `B` gives 7 or 10 to the entry, and the `LDR PC` gives 11 or 9. With no response delay, this emulator gives 4 and 5, and with the delay of `core/src/cpu.h` it gives 8 and 9. Thus real hardware is 3 to 6 ticks later than an entry at the next instruction also with no load at the vector, and the load of the vector does not give the difference of mode 17. The time from the entry to the disable is 7 ticks on real hardware and in this emulator.
+Each run on real hardware gives one of the two sets of rows. In Timer2 ticks from the expiry, the `B` gives 7 or 10 to the entry, and the `LDR PC` gives 11 or 9. With no response delay, an emulator with the entry at the next instruction gives 4 and 5. With the response of `core/src/cpu.h`, this emulator gives 10 and 10. Thus real hardware is 3 to 6 ticks later than an entry at the next instruction also with no load at the vector, and the load of the vector does not give the difference of mode 17. The time from the entry to the disable is 7 ticks on real hardware and in this emulator.
 
 **Mode 19, the same with an IRQ.** Timer1, its IRQ, and a handler in the IRQ slot. Rows 1 and 2 are the handler in FLASH1, and rows 3 and 4 the copy in WRAM.
 
 | Source | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|
 | Real hardware, three runs | `0x000003E7` or `0x000003E8` | `0x000003DE` | `0x000003ED` or `0x000003EA` | `0x000003E6` or `0x000003E3` | 2026-12-24 |
-| This emulator | `0x000003E9` | `0x000003E0` | `0x000003EC` | `0x000003E5` | 2026-12-24 |
+| This emulator | `0x000003E7` | `0x000003DE` | `0x000003ED` | `0x000003E6` | 2026-12-30 |
 
-In Timer1 ticks from the expiry, real hardware gets to the entry after 16 or 17 ticks with the handler in FLASH1, and after 11 or 14 in WRAM. With no response delay, this emulator gives 11 and 8, and with the delay it gives 15 and 12. That is 3 to 6 ticks later, the same difference as the FIQ of modes 17 and 18. The time from the entry to the disable is the same on real hardware and in this emulator. With modes 17 and 18: the difference is in each interrupt entry, IRQ and FIQ, before the first instruction of the vector.
+In Timer1 ticks from the expiry, real hardware gets to the entry after 16 or 17 ticks with the handler in FLASH1, and after 11 or 14 in WRAM. With no response delay, an emulator with the entry at the next instruction gives 11 and 8. With the response of `core/src/cpu.h`, this emulator gives 17 and 11. That is 3 to 6 ticks later, the same difference as the FIQ of modes 17 and 18. The time from the entry to the disable is the same on real hardware and in this emulator. With modes 17 and 18: the difference is in each interrupt entry, IRQ and FIQ, before the first instruction of the vector.
 
 **Mode 5, the hold bit of a held button.** Each row is the hold register (high) and the status register (low). Row 1 is at the start, with DOWN down. Row 2 is after the mask of each source and an acknowledge of DOWN. Row 3 is approximately 10 ms later. Row 4 is after the release of DOWN.
 
@@ -565,9 +565,9 @@ Probes 40 to 48, on the same unit, on 2026-12-17. Probes 40 to 42 measure bit 4 
 | 40 (`F_WAIT2 = 0x10`: WRAM reads from FLASH1 code, FLASH1 fetches, WRAM fetches) | `40010000 0000044C 0000063F 0000019C` | the same |
 | 41 (the same, `F_WAIT2 = 0`) | `41010000 00000259 00000320 00000197` | the same |
 | 42 (FLASH1 reads from WRAM code, `F_WAIT2` = 0 and `0x10`, and WRAM reads with `0x10`) | `42010000 00000191 000001F5 0000015F` | the same |
-| 43 (WRAM code, `F_WAIT2 = 0x02`, then 0) | `43010000 00000324 00000193 00000000` | the same |
-| 44 (WRAM code, `F_WAIT2 = 0x08`, then 0) | `44010000 00000194 00000193 00000000` | the same |
-| 45 (WRAM code, `F_WAIT2 = 0x40`, then 0) | `45010000 00000324 00000194 00000000` | `45010000 00000324 00000193 00000000` |
+| 43 (WRAM code, `F_WAIT2 = 0x02`, then 0) | `43010000 00000324 00000193 00000000` | `43010000 00000323 00000194 00000000` |
+| 44 (WRAM code, `F_WAIT2 = 0x08`, then 0) | `44010000 00000194 00000193 00000000` | `44010000 00000193 00000194 00000000` |
+| 45 (WRAM code, `F_WAIT2 = 0x40`, then 0) | `45010000 00000324 00000194 00000000` | `45010000 00000323 00000194 00000000` |
 | 46 (a read of FLASH1 from WRAM code, `F_WAIT2 = 0x02`, then 0) | `46010000 FFFFFFFF 84332211 00000000` | the same |
 | 47 (the same, `F_WAIT2 = 0x08`), three runs | `47010000 84932291 84332211 00000000` | `47010000 84932291 84332211 00000000` |
 | 48 (the same, `F_WAIT2 = 0x40`) | `48010000 0000FFFF 84332211 00000000` | `48010000 84332211 84332211 00000000` |
@@ -703,6 +703,6 @@ What these values show:
 - **The paused RTC rate of this emulator is 0.1% under hardware.** Screen 14 gives `0x0F44` here, against `0x0F3F` on hardware. Integer rounding in `RTC_TICK_CYCLES_PAUSED` causes that difference.
 - **Bit 6 of `F_WAIT2` changes a read of flash on real hardware, and it has no effect on a read here** (probes 48, 4D to 4F, 51, 53, and 54).
 - **With bit 3, this emulator always gives the rule of probe 58.** On real hardware, with the watchdog of the probes unmasked, a read with bit 3 gave a different value at the start of the app, and approximately half of those runs stop with an undefined instruction (probes 4C and 50). No result gives that mechanism, thus this emulator does not model it.
-- **The rearm of mode 14 of screen 13 adds 47 Timer2 ticks to each period here, against 49 to 50 on real hardware.** The response of the CPU to an interrupt is a fit to modes 17 to 19 and screen 7, and it gives the entry of mode 14 (rows 3 and 4) in the range of real hardware.
-- **This emulator advances each timer after each full instruction, and not at the cycle of each access.** A read of a timer count gives the value at the start of the instruction, and the instruction that enables a timer counts all of its cycles after the enable. Mode 22 of screen 13 gives a count at the start of its sequence 1 or 2 ticks higher on real hardware than here.
+- **The response of the CPU to an interrupt is a fit, and two rows are 1 tick outside the range of real hardware.** Row 4 of mode 14 and row 3 of mode 22 of screen 13 are 1 tick under it. The other 18 rows of modes 14, 17 to 19, and 22 are inside it.
+- **Rows 2 and 3 of probes 43 to 45 of screen 29 are 1 tick apart from real hardware.** Each one is a Timer0 count at /2. Probes 43 and 45 give row 3 as `0x193` and `0x194` on real hardware with the same loop, thus 1 tick is inside the jitter of the hardware.
 - The remaining differences are 1 tick or less, which is inside the run-to-run jitter of the hardware itself.

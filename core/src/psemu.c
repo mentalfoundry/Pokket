@@ -787,6 +787,7 @@ static void run_until(psemu_t *ps, uint64_t end, int stop_at_ack) {
            after it count their cycles against that time, and the stop occurs after it. A store in
            this step starts that time again, thus this step does not count against it. */
         stop_delay = ps->clk.stop_delay;
+        ps->timer.expired = 0;
         step_cycles = arm7tdmi_step(&ps->cpu);
         if (stop_delay != 0u && ps->clk.stop_delay == stop_delay) {
             clk_count_stop_delay(&ps->clk, step_cycles);
@@ -805,7 +806,13 @@ static void run_until(psemu_t *ps, uint64_t end, int stop_at_ack) {
 
         psemu_track_app_execution(ps, pc, real_time_cycles);
 
-        timer_tick(&ps->timer, &ps->intc, step_cycles);
+        /* An access during the step advanced the timers to its cycle (see bus_sync_timers in
+           memory.c). The wait of the CPU for a request of a timer starts at the cycle of the expiry. */
+        timer_tick(&ps->timer, &ps->intc, step_cycles - ps->bus.timer_synced);
+        ps->bus.timer_synced = 0;
+        if (ps->timer.expired) {
+            arm7tdmi_start_wait(&ps->cpu, ps->timer.since_expiry);
+        }
         rtc_tick(&ps->rtc, &ps->intc, real_time_cycles);
         dac_tick(&ps->dac, real_time_cycles);
         ir_tick(&ps->ir, &ps->intc, real_time_cycles);

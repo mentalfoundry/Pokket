@@ -415,17 +415,39 @@ static uint32_t psemu_region_write_cycles(const psemu_bus_t *bus, uint32_t addr)
     return addr < PSEMU_RAM_SIZE ? cycles + bus_add_wait(bus) : cycles;
 }
 
+/* Before an access to the timers or to the interrupt controller during a step, advances the timers
+   to the cycle of that access: `now`, the cycles of the step before the access. A read of a count
+   then gives the value at that cycle, and a write to a control register starts the timer at that
+   cycle. The expiries before that cycle are then in the interrupt controller. Outside a step, the
+   timers advance only between steps. Real hardware agrees with this model in modes 14, 17 to 19, and
+   22 of screen 13 of pk_timing_bench (see INT_RESPONSE_DELAY_CYCLES in cpu.h and
+   TIMER_START_DELAY_CYCLES in timer.h). */
+static void bus_sync_timers(psemu_bus_t *bus, uint32_t addr, uint32_t now) {
+    if (!bus->step_active ||
+        !((addr >= PSEMU_TIMER_BASE && addr < PSEMU_TIMER_BASE + TIMER_REG_SPAN) ||
+          (addr >= PSEMU_INTC_BASE && addr < PSEMU_INTC_BASE + INTC_REG_SPAN))) {
+        return;
+    }
+    if (now > bus->timer_synced) {
+        timer_tick(bus->timer, bus->intc, now - bus->timer_synced);
+        bus->timer_synced = now;
+    }
+}
+
 uint8_t psemu_bus_read8(psemu_bus_t *bus, uint32_t addr) {
+    bus_sync_timers(bus, addr, bus->pending_cycles);
     bus->pending_cycles += psemu_region_read_cycles(bus, addr);
     return bus_read8_raw(bus, addr);
 }
 
 void psemu_bus_write8(psemu_bus_t *bus, uint32_t addr, uint8_t value) {
+    bus_sync_timers(bus, addr, bus->pending_cycles);
     bus->pending_cycles += psemu_region_write_cycles(bus, addr);
     bus_write8_raw(bus, addr, value);
 }
 
 uint16_t psemu_bus_read16(psemu_bus_t *bus, uint32_t addr) {
+    bus_sync_timers(bus, addr, bus->pending_cycles);
     bus->pending_cycles += psemu_region_read_cycles(bus, addr);
     return (uint16_t)(bus_read8_raw(bus, addr) | ((uint16_t)bus_read8_raw(bus, addr + 1) << 8));
 }
@@ -460,11 +482,13 @@ static uint32_t bus_read32_raw(psemu_bus_t *bus, uint32_t addr) {
 }
 
 uint32_t psemu_bus_read32(psemu_bus_t *bus, uint32_t addr) {
+    bus_sync_timers(bus, addr, bus->pending_cycles);
     bus->pending_cycles += psemu_region_read_cycles(bus, addr);
     return bus_read32_raw(bus, addr);
 }
 
 void psemu_bus_write16(psemu_bus_t *bus, uint32_t addr, uint16_t value) {
+    bus_sync_timers(bus, addr, bus->pending_cycles);
     bus->pending_cycles += psemu_region_write_cycles(bus, addr);
     bus_write8_raw(bus, addr, (uint8_t)value);
     bus_write8_raw(bus, addr + 1, (uint8_t)(value >> 8));
@@ -473,6 +497,7 @@ void psemu_bus_write16(psemu_bus_t *bus, uint32_t addr, uint16_t value) {
 /* A 32-bit write goes to the aligned word. Real hardware confirms this for a Thumb PUSH with a
    misaligned SP (screen 23 of pk_timing_bench). */
 void psemu_bus_write32(psemu_bus_t *bus, uint32_t addr, uint32_t value) {
+    bus_sync_timers(bus, addr, bus->pending_cycles);
     bus->pending_cycles += psemu_region_write_cycles(bus, addr);
     addr &= ~3u;
     bus_write8_raw(bus, addr, (uint8_t)value);
