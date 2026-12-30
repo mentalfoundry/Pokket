@@ -224,12 +224,25 @@ From the build of modes 16 and 17, bits 24 to 31 of row 4 are the RTC line befor
 
 On real hardware, the stop lasts 4 seconds of RTC time, thus at least three rising edges of the RTC line occur during it. At the first IRQ after the wake, the hold register has ACTION (`0001`) and bit 7 (`0080`, which each mode gives), and no RTC request. The callback acknowledges only the buttons, and the RTC is masked, thus no operation clears the request. Thus a rising edge during a stop does not set the RTC request. With modes 13 and 15: during a stop, a rising edge with the RTC unmasked ends the stop, and it does not set the request. This emulator gives the same row 3. Row 2 and row 4 change with the time that ACTION stays down.
 
-**Modes 20 and 21, the IR line at the start of receive mode.** Each sample holds the `STATUS` bit 12 (high half) and `IRDA_DATA` bit 0 (low half). Row 1 is in the old mode, row 2 is the first sample after the write of `IRDA_MODE`, row 3 is the ticks at /32 to the first idle `IRDA_DATA` (high) and `STATUS` bit (low), and row 4 is the number of changes of each in 200 ms. No real-hardware run yet.
+**Modes 20 and 21, the IR line at the start of receive mode.** Each sample holds the `STATUS` bit 12 (high half) and `IRDA_DATA` bit 0 (low half). Row 1 is in the old mode, row 2 is the first sample after the write of `IRDA_MODE`, row 3 is the ticks at /32 to the first idle `IRDA_DATA` (high) and `STATUS` bit (low), and row 4 is the number of changes of each in 200 ms.
 
 | Source | Mode | Row 1 | Row 2 | Row 3 | Row 4 | Date |
 |---|---|---|---|---|---|---|
+| Real hardware, the first run after a start of the app, two starts | 20 (`0x00`) | `0x00000000` | `0x00000000` | `0xFFFF0012` | `0x00000001` | 2026-12-30 |
+| Real hardware, each later run | 20 (`0x00`) | `0x00000000` | `0x00010000` | `0xFFFF0002` or `0xFFFF0003` | `0x00000000` | 2026-12-30 |
+| Real hardware, most runs | 21 (`0x0C`) | `0x00000000` | `0x00010000` | `0xFFFF0005` | `0x00000002` | 2026-12-30 |
+| Real hardware, a run immediately after a run | 21 (`0x0C`) | `0x00000000` | `0x00010000` | `0xFFFF0002` or `0xFFFF0003` | `0x00000000` | 2026-12-30 |
 | This emulator | 20 (`0x00`) | `0x00000001` | `0x00010001` | `0x00020002` | `0x00000000` | 2026-12-30 |
 | This emulator | 21 (`0x0C`) | `0x00000001` | `0x00010001` | `0x00020002` | `0x00000000` | 2026-12-30 |
+
+On real hardware, with no IR source near the unit:
+
+- **The `STATUS` bit is idle at the first sample in most runs.** In mode 20, each run after the first run after a start of the app gives row 2 = `0x00010000` and no change. Row 3 is then the time of the first sample of the loop, 2 or 3 ticks.
+- **The first run after a start of the app gives a settle of approximately 144 us.** In mode 20, the bit is 0 at the first sample, and it goes to idle after 18 ticks at /32, with one change. Two starts of the app give the same result.
+- **With no filter, the bit gives a short transient in most runs.** In mode 21, the bit is idle at the first sample, then 0 for a short time, and then idle again before 5 ticks (approximately 40 us), with two changes. A run immediately after a run gives no transient.
+- **`IRDA_DATA` bit 0 is 0 in each run**, in standby and in receive mode, with no carrier. Thus with no carrier it does not give the idle level 1. These runs do not show its value with a carrier.
+
+This emulator gives the idle `STATUS` bit at the first sample in each run, which agrees with the most usual result of mode 20. It does not model the settle of the first run, the transient of mode 21, or `IRDA_DATA` = 0 in standby and receive mode.
 
 **Mode 17, the FIQ without the kernel.** Rows 1 and 2 are the Timer2 count at the entry of the handler and before the disable, with the handler in the FIQ slot and in FLASH1. Rows 3 and 4 are the same, with the handler in WRAM.
 

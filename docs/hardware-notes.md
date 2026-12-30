@@ -619,7 +619,13 @@ Two receive routines of the trading-card app read this level immediately after t
 - **The scan of IR from other devices** (for example a TV remote) sets receive mode, waits approximately 50 ms, and then needs the line idle for a timeout before it listens for a signal (see "The scan of IR from other devices" in `docs/app-notes.md`). With a level of 0 at the start, the scan ends immediately with a miss. With the idle level, it listens for approximately 9.5 seconds and then ends with a miss, with no IR in the room.
 - **The receive side of a card trade** reads the level within 1 ms. A two-instance measurement with `tools/ir_probe.c` gives the difference. With the idle level from the first step, a trade completes: the relay carries 13400 edges in one direction and 408 in the other, and the app writes 65 bytes to block 1 of both cards. With a level of 0 for the first 1 ms or 10 ms of receive mode and the idle level after it, the same trade writes nothing. A request that the change to idle latches does not change either result.
 
-These are results of real apps in this emulator. No test on real hardware measures the level at the start of receive mode. The rule is the simplest rule that both routines accept, and it agrees with an IR receiver that gives its idle output with no carrier.
+Modes 20 and 21 of screen 13 of `pk_timing_bench` measure the level at the start of receive mode on real hardware, with no IR source near the unit (see `pk_timing_bench/VERIFICATION.md`):
+
+- With the glitch filter (`IRDA_MODE = 0x00`), the level is idle at the first sample in most runs. The first run after a start of the app gives 0 for approximately 144 us, and then the idle level.
+- With no filter (`IRDA_MODE = 0x0C`), the level is idle at the first sample, then 0 for a short time, and idle again before approximately 40 us, in most runs. A run immediately after a run gives no such transient.
+- `IRDA_DATA` bit 0 reads 0 in standby and in receive mode with no carrier, in each run. Thus the rule that `IRDA_DATA` gives the live line in receive mode, with 1 as the idle level, does not agree with real hardware with no carrier. These runs do not show its value with a carrier.
+
+This emulator gives the idle level from the first step of receive mode, which agrees with the most usual result with the filter. It does not model the settle after a start, the transient with no filter, or the value of `IRDA_DATA`. Both routines of the trading-card app also accept a settle of 144 us: the trade completes with it in this emulator, and the scan waits approximately 50 ms before it reads the level. These results do not give the time constants of the settle and of the transient.
 
 ### Sources for the register layout
 
